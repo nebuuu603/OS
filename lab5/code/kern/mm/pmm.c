@@ -290,7 +290,8 @@ pte_t *get_pte(pde_t *pgdir, uintptr_t la, bool create)
         set_page_ref(page, 1);
         uintptr_t pa = page2pa(page);
         memset(KADDR(pa), 0, PGSIZE);
-        *pdep1 = pte_create(page2ppn(page), PTE_U | PTE_V);
+        // Sv39 非叶子项的 U/A/D 位必须为零，用户权限只写入叶子项。
+        *pdep1 = ptd_create(page2ppn(page));
     }
 
     pde_t *pdep0 = &((pde_t *)KADDR(PDE_ADDR(*pdep1)))[PDX0(la)];
@@ -304,7 +305,7 @@ pte_t *get_pte(pde_t *pgdir, uintptr_t la, bool create)
         set_page_ref(page, 1);
         uintptr_t pa = page2pa(page);
         memset(KADDR(pa), 0, PGSIZE);
-        *pdep0 = pte_create(page2ppn(page), PTE_U | PTE_V);
+        *pdep0 = ptd_create(page2ppn(page));
     }
     return &((pte_t *)KADDR(PDE_ADDR(*pdep0)))[PTX(la)];
 }
@@ -408,11 +409,18 @@ void exit_range(pde_t *pgdir, uintptr_t start, uintptr_t end)
                         pd0[PDX0(d0start)] = 0;
                     }
                 }
-                else
-                    free_pd0 = 0;
                 d0start += PTSIZE;
             } while (d0start != 0 && d0start < d1start + PDSIZE && d0start < end);
             // free level 0 page directory only when all pde0s in it are already invalid
+            // 必须检查整个目录：其他 VMA 可能仍占用同一目录中的其他页表。
+            for (int i = 0; i < NPDEENTRY; i++)
+            {
+                if (pd0[i] & PTE_V)
+                {
+                    free_pd0 = 0;
+                    break;
+                }
+            }
             if (free_pd0)
             {
                 free_page(pde2page(pde1));
@@ -536,7 +544,7 @@ static void check_pgdir(void)
     assert((ptep = get_pte(boot_pgdir_va, PGSIZE, 0)) != NULL);
     assert(*ptep & PTE_U);
     assert(*ptep & PTE_W);
-    assert(boot_pgdir_va[0] & PTE_U);
+    assert((boot_pgdir_va[0] & (PTE_U | PTE_A | PTE_D)) == 0);
     assert(page_ref(p2) == 1);
 
     assert(page_insert(boot_pgdir_va, p1, PGSIZE, 0) == 0);
@@ -678,17 +686,33 @@ void print_pgdir(void)
     {
         pde_t pde1 = pgdir[d1];
         if (!(pde1 & PTE_V)) continue;
+        // 内核直映区使用 1 GiB 大页，叶子项不能当作下一级页表解引用。
+        uintptr_t base = (uintptr_t)d1 << PDX1SHIFT;
+        if (base & ((uintptr_t)1 << 38)) { base |= ~(((uintptr_t)1 << 39) - 1); }
+        if (pde1 & (PTE_R | PTE_W | PTE_X))
+        {
+            cprintf("va [0x%016lx, 0x%016lx), pa 0x%016lx, perm %s\n",
+                    base, base + PDSIZE, PTE_ADDR(pde1), perm2str(pde1));
+            continue;
+        }
         pte_t *pd0 = (pte_t *)KADDR(PDE_ADDR(pde1));
         for (size_t d0 = 0; d0 < NPDEENTRY; d0++)
         {
             pde_t pde0 = pd0[d0];
             if (!(pde0 & PTE_V)) continue;
+            if (pde0 & (PTE_R | PTE_W | PTE_X))
+            {
+                uintptr_t start = base + ((uintptr_t)d0 << PDX0SHIFT);
+                cprintf("va [0x%016lx, 0x%016lx), pa 0x%016lx, perm %s\n",
+                        start, start + PTSIZE, PTE_ADDR(pde0), perm2str(pde0));
+                continue;
+            }
             pte_t *pt = (pte_t *)KADDR(PDE_ADDR(pde0));
             for (size_t t = 0; t < NPTEENTRY; t++)
             {
                 pte_t pte = pt[t];
                 if (!(pte & PTE_V) || !(pte & (PTE_R | PTE_W | PTE_X))) continue;
-                uintptr_t start = PGADDR(d1, d0, t, 0);
+                uintptr_t start = base + ((uintptr_t)d0 << PDX0SHIFT) + (t << PTXSHIFT);
                 cprintf("va [0x%016lx, 0x%016lx), pa 0x%016lx, perm %s\n",
                         start, start + PGSIZE, PTE_ADDR(pte), perm2str(pte));
             }

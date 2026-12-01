@@ -123,6 +123,10 @@ alloc_proc(void)
         memset(proc, 0, sizeof(struct proc_struct));
         proc->state = PROC_UNINIT;
         proc->pid = -1;
+        // lab5：退出码、等待状态和亲属指针从零开始，僵尸回收依赖这些初值。
+        proc->exit_code = 0;
+        proc->wait_state = 0;
+        proc->cptr = proc->yptr = proc->optr = NULL;
         // proc_run converts this kernel virtual address with PADDR.
         proc->pgdir = (uintptr_t)boot_pgdir_va;
         list_init(&proc->list_link);
@@ -131,7 +135,6 @@ alloc_proc(void)
     return proc;
 }
 
-//lab5 function2 YOUR CODE update alloc_proc
 
 
 // set_proc_name - set the name of proc
@@ -285,11 +288,11 @@ kernel_thread(int (*fn)(void *), void *arg, uint32_t clone_flags)
     tf.gpr.s1 = (uintptr_t)arg;
     tf.status = (read_csr(sstatus) | SSTATUS_SPP | SSTATUS_SPIE) &
                 ~SSTATUS_SIE;
+    // 先以 S 态进入 kernel_thread_entry，exec 成功后再准备 U 态现场。
     tf.epc = (uintptr_t)kernel_thread_entry;
     return do_fork(clone_flags | CLONE_VM, 0, &tf);
 }
 
-//lab5 function2 YOUR CODE update kernel_thread
 
 
 // setup_kstack - alloc pages with size KSTACKPAGE as process kernel stack
@@ -357,7 +360,299 @@ copy_mm(uint32_t clone_flags, struct proc_struct *proc)
 
 
 
-//lab5 function2 YOUR CODE
+// lab5 功能模块二：装载 ELF，构造第一次返回用户态所需的地址空间和现场。
+static int
+load_icode(unsigned char *binary, size_t size)
+{
+    assert(current->mm == NULL);
+    struct elfhdr elf;
+    if (size < sizeof(elf))
+    {
+        return -E_INVAL_ELF;
+    }
+    // 用 memcpy 读取头部，避免依赖输入缓冲区的对齐方式。
+    memcpy(&elf, binary, sizeof(elf));
+    if (elf.e_magic != ELF_MAGIC || elf.e_elf[0] != 2 ||
+        elf.e_elf[1] != 1 || elf.e_elf[2] != 1 || elf.e_type != 2 ||
+        elf.e_machine != 243 || elf.e_version != 1 ||
+        elf.e_ehsize != sizeof(elf) || elf.e_phentsize != sizeof(struct proghdr) ||
+        elf.e_phnum == 0 || elf.e_phoff > size ||
+        elf.e_phnum > (size - elf.e_phoff) / sizeof(struct proghdr))
+    {
+        return -E_INVAL_ELF;
+    }
+
+    int ret = -E_NO_MEM;
+    struct mm_struct *mm = mm_create();
+    if (mm == NULL)
+    {
+        return ret;
+    }
+    if ((ret = setup_pgdir(mm)) != 0)
+    {
+        goto bad_mm;
+    }
+
+    bool entry_ok = 0;
+    for (size_t i = 0; i < elf.e_phnum; i++)
+    {
+        struct proghdr ph;
+        memcpy(&ph, binary + elf.e_phoff + i * sizeof(ph), sizeof(ph));
+        if (ph.p_type != ELF_PT_LOAD)
+        {
+            continue;
+        }
+        ret = -E_INVAL_ELF;
+        // 先作减法形式的边界检查，防止文件偏移、虚拟地址加法溢出。
+        if (ph.p_filesz > ph.p_memsz || ph.p_offset > size ||
+            ph.p_filesz > size - ph.p_offset ||
+            ph.p_va < USERBASE || ph.p_va >= USTACKTOP - USTACKSIZE ||
+            ph.p_memsz > USTACKTOP - USTACKSIZE - ph.p_va ||
+            (ph.p_align > 1 && ((ph.p_align & (ph.p_align - 1)) != 0 ||
+             (ph.p_va & (ph.p_align - 1)) != (ph.p_offset & (ph.p_align - 1)))))
+        {
+            goto bad_mmap;
+        }
+        if (ph.p_memsz == 0)
+        {
+            continue;
+        }
+
+        uint32_t vm_flags = 0, perm = PTE_U | PTE_V | PTE_A;
+        if (ph.p_flags & ELF_PF_R) { vm_flags |= VM_READ; perm |= PTE_R; }
+        // RISC-V 不允许 W=1、R=0 的叶子页表项。
+        if (ph.p_flags & ELF_PF_W)
+        {
+            vm_flags |= VM_READ | VM_WRITE;
+            perm |= PTE_R | PTE_W | PTE_D;
+        }
+        if (ph.p_flags & ELF_PF_X) { vm_flags |= VM_EXEC; perm |= PTE_X; }
+        if (vm_flags == 0)
+        {
+            goto bad_mmap;
+        }
+
+        uintptr_t start = ROUNDDOWN(ph.p_va, PGSIZE);
+        uintptr_t end = ROUNDUP(ph.p_va + ph.p_memsz, PGSIZE);
+        // 本实验的静态 ELF 各段按页分开；拒绝重叠，避免 mm_map 内部断言。
+        list_entry_t *le = &mm->mmap_list;
+        while ((le = list_next(le)) != &mm->mmap_list)
+        {
+            struct vma_struct *vma = le2vma(le, list_link);
+            if (start < vma->vm_end && vma->vm_start < end)
+            {
+                goto bad_mmap;
+            }
+        }
+        if ((ret = mm_map(mm, start, end - start, vm_flags, NULL)) != 0)
+        {
+            goto bad_mmap;
+        }
+        for (uintptr_t va = start; va < end; va += PGSIZE)
+        {
+            struct Page *page = pgdir_alloc_page(mm->pgdir, va, perm);
+            if (page == NULL)
+            {
+                ret = -E_NO_MEM;
+                goto bad_mmap;
+            }
+            void *kva = page2kva(page);
+            // 整页清零同时处理 BSS、段首偏移和段末的不足一页部分。
+            memset(kva, 0, PGSIZE);
+            uintptr_t copy_start = (va < ph.p_va) ? ph.p_va : va;
+            uintptr_t file_end = ph.p_va + ph.p_filesz;
+            uintptr_t copy_end = (va + PGSIZE < file_end) ? va + PGSIZE : file_end;
+            if (copy_start < copy_end)
+            {
+                memcpy((char *)kva + copy_start - va,
+                       binary + ph.p_offset + copy_start - ph.p_va,
+                       copy_end - copy_start);
+            }
+        }
+        if ((ph.p_flags & ELF_PF_X) && ph.p_va <= elf.e_entry &&
+            elf.e_entry < ph.p_va + ph.p_memsz)
+        {
+            entry_ok = 1;
+        }
+    }
+    if (!entry_ok)
+    {
+        ret = -E_INVAL_ELF;
+        goto bad_mmap;
+    }
+
+    if ((ret = mm_map(mm, USTACKTOP - USTACKSIZE, USTACKSIZE,
+                      VM_READ | VM_WRITE | VM_STACK, NULL)) != 0)
+    {
+        goto bad_mmap;
+    }
+    // 当前内核没有按需分配栈页的路径，因此预分配可用栈，最低页保留为保护页。
+    for (uintptr_t va = USTACKTOP - USTACKSIZE + PGSIZE; va < USTACKTOP; va += PGSIZE)
+    {
+        struct Page *page = pgdir_alloc_page(mm->pgdir, va,
+                            PTE_U | PTE_R | PTE_W | PTE_V | PTE_A | PTE_D);
+        if (page == NULL)
+        {
+            ret = -E_NO_MEM;
+            goto bad_mmap;
+        }
+        memset(page2kva(page), 0, PGSIZE);
+    }
+
+    // 全部装载成功后才向当前进程提交，失败路径始终使用内核页表。
+    mm_count_inc(mm);
+    current->mm = mm;
+    current->pgdir = (uintptr_t)mm->pgdir;
+    lsatp(PADDR(mm->pgdir));
+    flush_tlb();
+    asm volatile("fence.i" ::: "memory");
+
+    struct trapframe *tf = current->tf;
+    memset(tf, 0, sizeof(*tf));
+    tf->gpr.sp = USTACKTOP;
+    tf->epc = elf.e_entry;
+    // SPP=0 使 sret 返回 U 态；SPIE=1 使返回后允许中断。
+    // 保留 SUM，供后续系统调用在 S 态检查并访问合法的用户缓冲区。
+    tf->status = (read_csr(sstatus) | SSTATUS_SPIE | SSTATUS_SUM) &
+                 ~(SSTATUS_SPP | SSTATUS_SIE | SSTATUS_FS);
+    return 0;
+
+bad_mmap:
+    exit_mmap(mm);
+    put_pgdir(mm);
+bad_mm:
+    mm_destroy(mm);
+    return ret;
+}
+
+int
+do_execve(const char *name, size_t len, unsigned char *binary, size_t size)
+{
+    struct mm_struct *old_mm = current->mm;
+    char local_name[PROC_NAME_LEN + 1] = {0};
+    if (len == 0 || size == 0 ||
+        !user_mem_check(old_mm, (uintptr_t)name, len, 0) ||
+        !user_mem_check(old_mm, (uintptr_t)binary, size, 0))
+    {
+        return -E_INVAL;
+    }
+
+    lock_mm(old_mm);
+    memcpy(local_name, name, (len < PROC_NAME_LEN) ? len : PROC_NAME_LEN);
+    unsigned char *image = binary;
+    if (old_mm != NULL)
+    {
+        // 用户传入的 ELF 可能就在旧 mm 中，必须在销毁旧地址空间前留存副本。
+        // 现有大块分配器按页阶分配，调用方先向上取整，避免得到过小的缓冲区。
+        if (size > KMEMSIZE)
+        {
+            unlock_mm(old_mm);
+            return -E_TOO_BIG;
+        }
+        size_t image_size = PGSIZE;
+        while (image_size < size)
+        {
+            image_size <<= 1;
+        }
+        image = kmalloc(image_size);
+        if (image == NULL)
+        {
+            unlock_mm(old_mm);
+            return -E_NO_MEM;
+        }
+        memcpy(image, binary, size);
+    }
+    unlock_mm(old_mm);
+
+    bool intr_flag;
+    local_intr_save(intr_flag);
+    lsatp(boot_pgdir_pa);
+    flush_tlb();
+    current->mm = NULL;
+    current->pgdir = (uintptr_t)boot_pgdir_va;
+    if (old_mm != NULL && mm_count_dec(old_mm) == 0)
+    {
+        exit_mmap(old_mm);
+        put_pgdir(old_mm);
+        mm_destroy(old_mm);
+    }
+
+    int ret = load_icode(image, size);
+    if (old_mm != NULL)
+    {
+        kfree(image);
+    }
+    if (ret == 0)
+    {
+        set_proc_name(current, local_name);
+    }
+    local_intr_restore(intr_flag);
+    if (ret != 0)
+    {
+        // 旧映像已经销毁，不能再返回其中执行；以加载错误码退出供父进程回收。
+        do_exit(ret);
+    }
+    return ret;
+}
+
+int
+do_wait(int pid, int *code_store)
+{
+    if (pid < 0)
+    {
+        return -E_BAD_PROC;
+    }
+    if (code_store != NULL &&
+        !user_mem_check(current->mm, (uintptr_t)code_store, sizeof(int), 1))
+    {
+        return -E_INVAL;
+    }
+
+    bool intr_flag;
+    local_intr_save(intr_flag);
+    for (;;)
+    {
+        struct proc_struct *child = (pid == 0) ? current->cptr : find_proc(pid);
+        bool has_child = 0;
+        for (; child != NULL; child = (pid == 0) ? child->optr : NULL)
+        {
+            if (child->parent != current)
+            {
+                continue;
+            }
+            has_child = 1;
+            if (child->state == PROC_ZOMBIE)
+            {
+                assert(child != idleproc && child != initproc);
+                if (code_store != NULL)
+                {
+                    *code_store = child->exit_code;
+                }
+                unhash_proc(child);
+                remove_links(child);
+                put_kstack(child);
+                kfree(child);
+                local_intr_restore(intr_flag);
+                return 0;
+            }
+        }
+        if (!has_child)
+        {
+            local_intr_restore(intr_flag);
+            return -E_BAD_PROC;
+        }
+        if (current->flags & PF_EXITING)
+        {
+            local_intr_restore(intr_flag);
+            do_exit(-E_KILLED);
+        }
+        // 检查和睡眠在同一关中断区间完成，避免子进程退出导致丢失唤醒。
+        current->state = PROC_SLEEPING;
+        current->wait_state = WT_CHILD;
+        schedule();
+        // 唤醒可能来自任意子进程或 kill，必须重新检查条件。
+    }
+}
 
 
 // Place the saved frame on the child's own kernel stack.
@@ -445,10 +740,14 @@ int do_exit(int error_code)
         panic("cannot exit idleproc or initproc");
     }
 
+    bool intr_flag;
+    local_intr_save(intr_flag);
     if (mm != NULL)
     {
-        bool intr_flag;
-        local_intr_save(intr_flag);
+        // 用户进程退出时先切回内核页表，不能继续使用即将释放的根页表。
+        lsatp(boot_pgdir_pa);
+        flush_tlb();
+        current->pgdir = (uintptr_t)boot_pgdir_va;
         current->mm = NULL;
         if (mm_count_dec(mm) == 0)
         {
@@ -456,17 +755,40 @@ int do_exit(int error_code)
             put_pgdir(mm);
             mm_destroy(mm);
         }
-        local_intr_restore(intr_flag);
     }
 
     current->flags |= PF_EXITING;
     current->exit_code = error_code;
     current->state = PROC_ZOMBIE;
+    current->wait_state = 0;
     if (current->parent != NULL &&
         (current->parent->wait_state & WT_CHILD))
     {
         wakeup_proc(current->parent);
     }
+    // 与 do_wait 配套：父进程先退出时，子进程交由 init 继续等待和回收。
+    while (current->cptr != NULL)
+    {
+        struct proc_struct *child = current->cptr;
+        current->cptr = child->optr;
+        if (current->cptr != NULL)
+        {
+            current->cptr->yptr = NULL;
+        }
+        child->parent = initproc;
+        child->yptr = NULL;
+        child->optr = initproc->cptr;
+        if (initproc->cptr != NULL)
+        {
+            initproc->cptr->yptr = child;
+        }
+        initproc->cptr = child;
+        if (child->state == PROC_ZOMBIE && (initproc->wait_state & WT_CHILD))
+        {
+            wakeup_proc(initproc);
+        }
+    }
+    local_intr_restore(intr_flag);
     schedule();
     panic("do_exit returned");
 }
@@ -521,16 +843,61 @@ int do_kill(int pid)
 #define KERNEL_EXECVE2(x, xstart, xsize) __KERNEL_EXECVE2(x, xstart, xsize)
 
 
-//lab5 function2 YOUR CODE
+static int
+kernel_execve(const char *name, unsigned char *binary, size_t size)
+{
+    bool intr_flag;
+    local_intr_save(intr_flag);
+    // 过渡线程已有位于内核栈顶的 trapframe；装载成功后直接走异常返回入口。
+    // 仅调用 do_execve 然后 return 仍然会留在内核线程的调用栈上。
+    int ret = do_execve(name, strlen(name), binary, size);
+    if (ret == 0)
+    {
+        forkrets(current->tf);
+        panic("kernel_execve: unexpected return");
+    }
+    local_intr_restore(intr_flag);
+    return ret;
+}
 
-// Lab 4 kernel-thread entry used by proc_init.
+static int
+user_main(void *arg)
+{
+#ifdef TEST
+    KERNEL_EXECVE2(TEST, TESTSTART, TESTSIZE);
+#else
+    KERNEL_EXECVE(hello);
+#endif
+    panic("user_main: exec failed");
+}
+
+// init 是用户进程的父进程；它负责等待、回收，且必须一直保留。
 static int
 init_main(void *arg)
 {
-    cprintf("this initproc, pid = %d, name = \"%s\"\n", current->pid, get_proc_name(current));
-    cprintf("To U: \"%s\".\n", (const char *)arg);
-    cprintf("To U: \"en.., Bye, Bye. :)\"\n");
-    return 0;
+    size_t free_pages_store = nr_free_pages();
+    int pid = kernel_thread(user_main, NULL, 0);
+    if (pid <= 0)
+    {
+        panic("cannot create user_main: %d", pid);
+    }
+    int ret;
+    while ((ret = do_wait(0, NULL)) == 0)
+    {
+        // 支持回收不止一个子进程；每次等待都重新检查子进程链。
+    }
+    assert(ret == -E_BAD_PROC);
+    cprintf("all user-mode processes have quit.\n");
+    assert(current == initproc && current->cptr == NULL);
+    assert(nr_process == 2 && nr_free_pages() == free_pages_store);
+    cprintf("init check memory pass.\n");
+    // init 不能返回 kernel_thread_entry，否则会尝试 do_exit(initproc)。
+    for (;;)
+    {
+        current->state = PROC_SLEEPING;
+        current->wait_state = WT_CHILD;
+        schedule();
+    }
 }
 
 // Adopt the boot execution context as idle, then create init through do_fork.

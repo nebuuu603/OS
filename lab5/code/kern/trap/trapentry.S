@@ -66,7 +66,7 @@ _save_context:
     .endm
 
     .macro RESTORE_ALL
-    # Restore trap state, then select the saved stack by the return privilege.
+    # 按返回特权级准备 sscratch，用户态陷入时用它找回内核栈。
     LOAD s0, 32*REGBYTES(sp)
     csrw sstatus, s0
     andi s1, s0, SSTATUS_SPP
@@ -111,13 +111,9 @@ _save_context:
     LOAD x30, 30*REGBYTES(sp)
     LOAD x31, 31*REGBYTES(sp)
 
-    csrr s0, sscratch
-    bnez s0, 3f
-    addi sp, sp, 36*REGBYTES
-    j 4f
-3:
-    mv sp, s0
-4:
+    # 最后直接恢复保存的 x2；不能覆盖已经恢复的 s0，
+    # 也不能把 sscratch 中的内核栈顶误当作用户栈指针。
+    LOAD x2, 2*REGBYTES(sp)
     .endm
 
     .globl __alltraps
