@@ -1,0 +1,74 @@
+
+OpenSBI v0.4 (Jul  2 2019 11:53:53)
+   ____                    _____ ____ _____
+  / __ \                  / ____|  _ \_   _|
+ | |  | |_ __   ___ _ __ | (___ | |_) || |
+ | |  | | '_ \ / _ \ '_ \ \___ \|  _ < | |
+ | |__| | |_) |  __/ | | |____) | |_) || |_
+  \____/| .__/ \___|_| |_|_____/|____/_____|
+        | |
+        |_|
+
+Platform Name          : QEMU Virt Machine
+Platform HART Features : RV64ACDFIMSU
+Platform Max HARTs     : 8
+Current Hart           : 0
+Firmware Base          : 0x80000000
+Firmware Size          : 112 KB
+Runtime SBI Version    : 0.1
+
+PMP0: 0x0000000080000000-0x000000008001ffff (A)
+PMP1: 0x0000000000000000-0xffffffffffffffff (A,R,W,X)
+DTB Init
+HartID: 0
+DTB Address: 0x82200000
+Physical Memory from DTB:
+  Base: 0x0000000080000000
+  Size: 0x0000000008000000 (128 MB)
+  End:  0x0000000087ffffff
+DTB init completed
+(THU.CST) os is loading ...
+
+Special kernel symbols:
+  entry  0xc020004a (virtual)
+  etext  0xc02070c0 (virtual)
+  edata  0xc02c2018 (virtual)
+  end    0xc02c64c4 (virtual)
+Kernel executable memory footprint: 794KB
+memory management: default_pmm_manager
+check_alloc_page() succeeded!
+check_pgdir() succeeded!
+check_boot_pgdir() succeeded!
+use SLOB allocator
+kmalloc_init() succeeded!
+check_vma_struct() succeeded!
+check_vmm() succeeded.
+++ setup timer interrupts
+[Module C] allocation budget cow=0 pages=0
+[Module C] allocation budget cow=0 pages=1
+[Module C] allocation budget cow=0 pages=2
+[Module C] allocation budget cow=0 pages=3
+[Module C] allocation budget cow=0 pages=4
+[Module C] allocation budget cow=0 pages=5
+[Module C] allocation budget cow=0 pages=6
+[Module C] allocation budget cow=0 pages=7
+[Module C] allocation budget cow=1 pages=0
+[Module C] allocation budget cow=1 pages=1
+[Module C] allocation budget cow=1 pages=2
+[Module C] allocation budget cow=1 pages=3
+[Module C] allocation budget cow=1 pages=4
+[Module C] allocation budget cow=1 pages=5
+[Module C] allocation budget cow=1 pages=6
+[Module C] allocation budget cow=1 pages=7
+[Module C] ordinary and COW allocation rollback PASS
+[Module C] COW cross-page copyout rejects partial writes PASS
+[Module C] COW sharing permissions repeated fork and teardown PASS
+[Module C] COW write fault split reuse and allocation failure PASS
+[Module C] do_fork context limits and allocation rollback PASS
+[Module C] copy_mm references and full memory recovery PASS
+kernel_execve: pid = 9, name = "hello".
+Hello world!!.
+I am process 9.
+hello pass.
+all user-mode processes have quit.
+init check memory pass.

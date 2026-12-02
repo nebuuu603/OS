@@ -192,6 +192,21 @@ void exception_handler(struct trapframe *tf) {
         syscall();
         break;
 
+    case CAUSE_FETCH_PAGE_FAULT:
+    case CAUSE_LOAD_PAGE_FAULT:
+    case CAUSE_STORE_PAGE_FAULT:
+        if (!trap_in_kernel(tf) && current != NULL && current->mm != NULL)
+        {
+            int ret = -E_FAULT;
+            if (tf->cause == CAUSE_STORE_PAGE_FAULT)
+                ret = cow_store_fault(current->mm, tf->tval);
+            if (ret != 0)
+                do_exit(ret);
+            // Retry the same store with the new mapping.
+            return;
+        }
+        // Unexpected kernel faults follow the common diagnostic path.
+        /* fall through */
     default:
         print_trapframe(tf);
         /*

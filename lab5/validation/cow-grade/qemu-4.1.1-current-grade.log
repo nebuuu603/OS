@@ -1,0 +1,41 @@
+lab5 injection complete
+badsegment:              (1.0s)
+  -check result:                             OK
+  -check output:                             OK
+divzero:                 (1.0s)
+  -check result:                             OK
+  -check output:                             OK
+softint:                 (1.0s)
+  -check result:                             OK
+  -check output:                             OK
+faultread:               (1.0s)
+  -check result:                             OK
+  -check output:                             OK
+faultreadkernel:         (1.0s)
+  -check result:                             OK
+  -check output:                             OK
+hello:                   (1.0s)
+  -check result:                             OK
+  -check output:                             OK
+testbss:                 (1.0s)
+  -check result:                             OK
+  -check output:                             OK
+pgdir:                   (1.0s)
+  -check result:                             OK
+  -check output:                             OK
+yield:                   (1.0s)
+  -check result:                             OK
+  -check output:                             OK
+badarg:                  (1.0s)
+  -check result:                             OK
+  -check output:                             OK
+exit:                    (1.0s)
+  -check result:                             OK
+  -check output:                             OK
+spin:                    (1.0s)
+  -check result:                             OK
+  -check output:                             OK
+forktest:                (1.0s)
+  -check result:                             OK
+  -check output:                             OK
+Total Score: 130/130

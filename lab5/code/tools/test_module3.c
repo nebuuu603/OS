@@ -81,9 +81,59 @@ static void test_module3(void)
     assert((pte & PTE_W) && !(pte & PTE_COW));
     *(char *)page2kva(copy) = 1;
     assert(*(char *)page2kva(rw) == 0x5a);
-    m3_destroy(deep); m3_destroy(third); m3_destroy(dst);
+    m3_destroy(deep);
+    pte_t shared = *get_pte(dst->pgdir, UTEXT, 0);
+    struct Page *held = NULL;
+    while (nr_free_pages() != 0)
+    {
+        struct Page *p = alloc_page();
+        assert(p != NULL);
+        *(struct Page **)page2kva(p) = held;
+        held = p;
+    }
+    assert(cow_store_fault(dst, UTEXT + 1) == -E_NO_MEM);
+    assert(*get_pte(dst->pgdir, UTEXT, 0) == shared && page_ref(rw) == 3);
+    while (held != NULL)
+    {
+        struct Page *next = *(struct Page **)page2kva(held);
+        free_page(held);
+        held = next;
+    }
+
+    assert(cow_store_fault(dst, UTEXT + PTSIZE) == -E_FAULT);
+    assert(cow_store_fault(dst, UTEXT + PGSIZE) == -E_FAULT);
+    assert(cow_store_fault(dst, UTEXT + 1) == 0);
+    copy = get_page(dst->pgdir, UTEXT, NULL);
+    pte = *get_pte(dst->pgdir, UTEXT, 0);
+    assert(copy != rw && page_ref(rw) == 2 && page_ref(copy) == 1);
+    assert((pte & PTE_W) && !(pte & PTE_COW));
+    assert(memcmp(page2kva(copy), page2kva(rw), PGSIZE) == 0);
+
+    // The VMA covers both pages, but the second page is unmapped.
+    unsigned char bytes[] = {0x12, 0x34};
+    uintptr_t split = UTEXT + PGSIZE - 1;
+    assert(user_mem_check(third, split, sizeof(bytes), 1));
+    uintptr_t saved_satp = read_csr(satp);
+    lsatp(PADDR(third->pgdir));
+    flush_tlb();
+    assert(!copy_to_user(third, (void *)split, bytes, sizeof(bytes)));
+    write_csr(satp, saved_satp);
+    flush_tlb();
+    struct Page *first = get_page(third->pgdir, split, NULL);
+    assert(first != NULL && ((unsigned char *)page2kva(first))[PGSIZE - 1] == 0x5a);
+    assert(((unsigned char *)page2kva(rw))[PGSIZE - 1] == 0x5a);
+    assert(get_page(third->pgdir, split + 1, NULL) == NULL);
+    cprintf("[Module C] COW cross-page copyout rejects partial writes PASS\n");
+
+    m3_destroy(third); m3_destroy(dst);
     assert(page_ref(rw) == 1 && page_ref(ro) == 1);
     cprintf("[Module C] COW sharing permissions repeated fork and teardown PASS\n");
+
+    size_t before_fault = nr_free_pages();
+    assert(cow_store_fault(src, UTEXT) == 0);
+    assert(get_page(src->pgdir, UTEXT, NULL) == rw && nr_free_pages() == before_fault);
+    assert((*get_pte(src->pgdir, UTEXT, 0) & (PTE_W | PTE_COW)) == PTE_W);
+    cprintf("[Module C] COW write fault split reuse and allocation failure PASS\n");
 
     current->mm = src;
     set_mm_count(src, 1);

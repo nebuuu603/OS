@@ -267,6 +267,46 @@ void exit_mmap(struct mm_struct *mm)
     }
 }
 
+// Caller holds mm_lock and has checked the VMA's write permission.
+static int make_page_writable(struct mm_struct *mm, uintptr_t addr, bool cow_fault)
+{
+    pte_t *pte = get_pte(mm->pgdir, addr, 0);
+    if (pte == NULL || (*pte & (PTE_V | PTE_U | PTE_R)) != (PTE_V | PTE_U | PTE_R))
+        return -E_FAULT;
+    if (*pte & PTE_W)
+        return cow_fault ? -E_FAULT : 0;
+    if (!(*pte & PTE_COW))
+        return -E_FAULT;
+
+    struct Page *old = pte2page(*pte);
+    uint32_t perm = ((*pte & 0x3ff) | PTE_W | PTE_A | PTE_D) & ~PTE_COW;
+    if (page_ref(old) == 1)
+        return page_insert(mm->pgdir, old, addr, perm);
+
+    struct Page *page = alloc_page();
+    if (page == NULL)
+        return -E_NO_MEM;
+    memcpy(page2kva(page), page2kva(old), PGSIZE);
+    int ret = page_insert(mm->pgdir, page, addr, perm);
+    if (ret != 0)
+        free_page(page);
+    else if (perm & PTE_X)
+        asm volatile("fence.i" ::: "memory");
+    return ret;
+}
+
+int cow_store_fault(struct mm_struct *mm, uintptr_t addr)
+{
+    if (mm == NULL)
+        return -E_FAULT;
+    lock_mm(mm);
+    int ret = -E_FAULT;
+    if (user_mem_check(mm, addr, 1, 1))
+        ret = make_page_writable(mm, ROUNDDOWN(addr, PGSIZE), 1);
+    unlock_mm(mm);
+    return ret;
+}
+
 bool copy_from_user(struct mm_struct *mm, void *dst, const void *src, size_t len, bool writable)
 {
     if (!user_mem_check(mm, (uintptr_t)src, len, writable))
@@ -279,12 +319,27 @@ bool copy_from_user(struct mm_struct *mm, void *dst, const void *src, size_t len
 
 bool copy_to_user(struct mm_struct *mm, void *dst, const void *src, size_t len)
 {
+    if (len == 0)
+        return 1;
+    bool copied = 0;
+    lock_mm(mm);
     if (!user_mem_check(mm, (uintptr_t)dst, len, 1))
+        goto out;
+    if (mm != NULL)
     {
-        return 0;
+        // Resolve every page before writing any bytes, including split buffers.
+        uintptr_t end = (uintptr_t)dst + len;
+        for (uintptr_t addr = ROUNDDOWN((uintptr_t)dst, PGSIZE); addr < end; addr += PGSIZE)
+        {
+            if (make_page_writable(mm, addr, 0) != 0)
+                goto out;
+        }
     }
     memcpy(dst, src, len);
-    return 1;
+    copied = 1;
+out:
+    unlock_mm(mm);
+    return copied;
 }
 
 // vmm_init - initialize virtual memory management

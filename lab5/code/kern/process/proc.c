@@ -342,7 +342,7 @@ put_pgdir(struct mm_struct *mm)
 //   1. a kernel thread has current->mm == NULL, so the child inherits NULL and
 //      shares the kernel address space (nothing to duplicate);
 //   2. CLONE_VM threads would share the parent's mm directly;
-//   3. 普通 fork 复制 VMA 和物理页；失败时不发布半成品 mm。
+//   3. fork 复制 VMA 和页表，共享 COW 数据页；失败时不发布半成品 mm。
 static int
 copy_mm(uint32_t clone_flags, struct proc_struct *proc)
 {
@@ -361,7 +361,7 @@ copy_mm(uint32_t clone_flags, struct proc_struct *proc)
         if ((ret = setup_pgdir(mm)) != 0)
             goto bad_mm;
         lock_mm(old_mm);
-        ret = dup_mmap(mm, old_mm);
+        ret = dup_mmap_cow(mm, old_mm);
         unlock_mm(old_mm);
         if (ret != 0)
         {
@@ -383,7 +383,7 @@ copy_mm(uint32_t clone_flags, struct proc_struct *proc)
     return 0;
 }
 
-// lab5 function3：成员 C，copy_mm 支持私有复制和 CLONE_VM 引用计数。
+// lab5 function3：成员 C，copy_mm 支持 COW fork 和 CLONE_VM 引用计数。
 
 
 
@@ -651,9 +651,11 @@ do_wait(int pid, int *code_store)
             if (child->state == PROC_ZOMBIE)
             {
                 assert(child != idleproc && child != initproc);
-                if (code_store != NULL)
+                if (code_store != NULL &&
+                    !copy_to_user(current->mm, code_store, &child->exit_code, sizeof(child->exit_code)))
                 {
-                    *code_store = child->exit_code;
+                    local_intr_restore(intr_flag);
+                    return -E_FAULT;
                 }
                 unhash_proc(child);
                 remove_links(child);
