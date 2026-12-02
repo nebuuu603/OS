@@ -47,7 +47,7 @@
 | 模块二回归 | QEMU 6.2、OpenSBI 0.9 |
 | 双 GDB | 宿主 `gdb` 调试带符号的 QEMU 4.1.1，来宾 `gdb-multiarch` 调试 uCore 和用户 ELF |
 
-QEMU 4.1.1 双调试串口记录显示固件为 OpenSBI v0.4。评分与双调试使用同一 QEMU 版本，模块二回归的环境见成员记录。 [QEMU 版本](../validation/dual-gdb/qemu-version.log) · [固件与内核串口输出](../validation/dual-gdb/serial.log) · [模块二环境](../MEMBER_B.md#运行与验证)
+QEMU 4.1.1 双调试串口记录显示固件为 OpenSBI v0.4。评分与双调试使用同一 QEMU 版本，模块二回归的环境见成员记录。 [QEMU 版本](logs/dual-gdb/qemu-version.log) · [固件与内核串口输出](logs/dual-gdb/serial.log) · [模块二环境](../MEMBER_B.md#运行与验证)
 
 ### 2.2 AI 辅助工具记录
 
@@ -113,7 +113,7 @@ kern_init → proc_init → idleproc / initproc
 3. **建立用户现场。** 用户栈位于 `USTACKTOP` 下方，预分配可用栈页，最低页保留为无映射的保护页。设置 `tf->epc=e_entry`、`tf->gpr.sp=USTACKTOP`、`SPP=0` 和 `SPIE=1`，切到用户页表，并同步地址翻译和指令取值。首次启动经 `forkrets` 进入用户 ELF 的 `_start`。
 4. **替换映像。** `do_execve` 保留当前 PCB 与 PID。用户传入的 ELF 可能位于旧地址空间，先将其复制到内核缓冲区，再切回内核页表并释放旧映像的引用。如果新映像装载失败且旧映像已卸下，则以装载错误码退出。装载中途申请的映射、页表和 VMA 由失败路径回收。
 
-联调进一步修正了 Sv39 非叶子 PTE 的保留位、页表清理和 `print_pgdir` 的大页识别。模块二自测验证了格式错误、非页对齐拷贝、跨页 BSS、深调用栈、真实 exec 替换及分配失败回滚。 [模块二实现说明](../MEMBER_B.md) · [内核自测](../validation/module2-cow-regression/internals-qemu.log) · [用户态自测](../validation/module2-cow-regression/module2-qemu.log)
+联调进一步修正了 Sv39 非叶子 PTE 的保留位、页表清理和 `print_pgdir` 的大页识别。模块二自测验证了格式错误、非页对齐拷贝、跨页 BSS、深调用栈、真实 exec 替换及分配失败回滚。 [模块二实现说明](../MEMBER_B.md) · [内核自测](logs/module2-cow-regression/internals-qemu.log) · [用户态自测](logs/module2-cow-regression/module2-qemu.log)
 
 **验收规格与提示词要点。** 对照 ELF 程序头说明每次校验和资源获取，写明入口必须落在可执行段、用户栈最低页未映射、BSS 清零和失败后页数恢复，并用真实 U 态程序验证返回路径。
 
@@ -130,7 +130,7 @@ kern_init → proc_init → idleproc / initproc
 
 用户 fork 的 `stack=0` 表示继承原用户 `sp`。联调按 `SPP` 区分用户进程与内核线程，避免子进程以子内核栈地址作为用户栈。父进程通过系统调用返回子 PID。子 trapframe 的 `a0` 被设为 0，`epc` 继承已推进的值。父子从同一个用户虚拟地址继续执行，访问各自页表中的映射。
 
-**验收规格与提示词要点。** 检查父子返回值、用户 `sp`、保护页、`mm_count` 和物理页引用。用进程限额、有限空闲页和多层 fork 验证失败路径、最终进程数及空闲页恢复。 [模块三实现与提示词](module3.md) · [fork 内核自测](../validation/module3-qemu411/internals-qemu.log)
+**验收规格与提示词要点。** 检查父子返回值、用户 `sp`、保护页、`mm_count` 和物理页引用。用进程限额、有限空闲页和多层 fork 验证失败路径、最终进程数及空闲页恢复。 [模块三实现与提示词](module3.md) · [fork 内核自测](logs/module3-qemu411/internals-qemu.log)
 
 ### 4.4 功能模块四 · 调度与进程生命周期
 
@@ -139,7 +139,7 @@ kern_init → proc_init → idleproc / initproc
 3. **退出与孤儿接管。** `do_exit` 切回内核页表，解除对用户 `mm` 的引用并在引用归零时释放。随后保存退出码、进入 `PROC_ZOMBIE`、唤醒正在等待的父进程，并将孤儿移交给 init。此时保留正在使用的内核栈和供父进程查询的 PCB。
 4. **等待与最终回收。** `do_wait(0, ...)` 查找任意子进程，正 PID 则仅查找指定子进程。检查和进入 `WT_CHILD` 睡眠在同一关中断区间，唤醒后重新检查。若找到僵尸子进程，先写回退出码，再移除哈希表和进程链节点，释放子进程的内核栈和 PCB。写回失败时保留该子进程供后续等待。
 
-**验收规格与提示词要点。** 分别覆盖先 wait 后 exit、先 exit 后 wait、指定 PID、退出码写回和孤儿接管。对纯计算子进程用 `spin` 验证时钟触发调度，用 `waitkill` 验证睡眠者唤醒与退出回收。 [退出与等待自测](../validation/module2-cow-regression/internals-qemu.log) · [spin](../validation/module3-qemu411/spin-qemu.log) · [waitkill](../validation/module3-qemu411/waitkill-qemu.log)
+**验收规格与提示词要点。** 分别覆盖先 wait 后 exit、先 exit 后 wait、指定 PID、退出码写回和孤儿接管。对纯计算子进程用 `spin` 验证时钟触发调度，用 `waitkill` 验证睡眠者唤醒与退出回收。 [退出与等待自测](logs/module2-cow-regression/internals-qemu.log) · [spin](logs/module3-qemu411/spin-qemu.log) · [waitkill](logs/module3-qemu411/waitkill-qemu.log)
 
 ### 4.5 Challenge · 写时复制与权限检查
 
@@ -157,7 +157,7 @@ COW 使用 Sv39 软件位 `PTE_COW=0x100` 记下原先可写的共享映射。fo
 
 `cow_store_fault` 使用 trapframe 的 `tval` 定位故障地址，在 mm 锁内核对 VMA 权限及 PTE。成功处理后保留 `epc`，由 `sret` 重试原写指令。内核的 `copy_to_user` 在写退出码之前逐页确认实际映射并处理 COW。跨页缓冲区的后一页缺失时，前页即使已建立私有映射，字节内容仍保持原值，其他进程共享的原页也不受影响。
 
-结合 Dirty COW 的防御性分析，内核需要同时确认 VMA 的逻辑写权限和实际写入所用的 PTE。私有化、更新页表、引用管理与写入需遵守同一套同步规则。本实验验证范围为单核匿名页的权限检查、写入隔离和失败处理。 [COW 用户态自测](../validation/module3-qemu411/module3-qemu.log) · [COW 内核自测](../validation/module3-qemu411/internals-qemu.log)
+结合 Dirty COW 的防御性分析，内核需要同时确认 VMA 的逻辑写权限和实际写入所用的 PTE。私有化、更新页表、引用管理与写入需遵守同一套同步规则。本实验验证范围为单核匿名页的权限检查、写入隔离和失败处理。 [COW 用户态自测](logs/module3-qemu411/module3-qemu.log) · [COW 内核自测](logs/module3-qemu411/internals-qemu.log)
 
 ### 4.6 Challenge · 特权级切换的双 GDB 跟踪
 
@@ -176,7 +176,7 @@ COW 使用 Sv39 软件位 `PTE_COW=0x100` 记下原先可写的共享映射。fo
 
 QEMU 4.1.1 的 `trans_ecall` 生成异常操作并结束翻译块。`riscv_cpu_do_interrupt` 在运行时按当前特权级确定 `ecall` 的异常号，根据 `medeleg` 完成委派，保存 `scause`、`sepc` 和状态位，跳到 `stvec`。内核将保存的 `epc` 加 4，因此父子从下一条指令恢复。 [指令翻译源码](https://github.com/qemu/qemu/blob/v4.1.1/target/riscv/insn_trans/trans_privileged.inc.c#L20-L56) · [异常分发源码](https://github.com/qemu/qemu/blob/v4.1.1/target/riscv/cpu_helper.c#L474-L532)
 
-`trans_sret` 生成对 `helper_sret` 的调用并结束翻译块。helper 以 `sepc` 为返回目标，按 `SPP`、`SPIE` 恢复特权级和中断状态。TCG 的 `in_asm` 日志记录进入翻译的指令，宿主断点记录运行时状态。翻译块可缓存并重复执行，故两类日志的出现次数可能不同。 [返回源码](https://github.com/qemu/qemu/blob/v4.1.1/target/riscv/op_helper.c#L69-L95) · [宿主 GDB](../validation/dual-gdb/host-gdb.log) · [来宾 GDB](../validation/dual-gdb/guest-gdb.log) · [TCG 指令日志](../validation/dual-gdb/tcg-instructions.log) · [串口日志](../validation/dual-gdb/serial.log)
+`trans_sret` 生成对 `helper_sret` 的调用并结束翻译块。helper 以 `sepc` 为返回目标，按 `SPP`、`SPIE` 恢复特权级和中断状态。TCG 的 `in_asm` 日志记录进入翻译的指令，宿主断点记录运行时状态。翻译块可缓存并重复执行，故两类日志的出现次数可能不同。 [返回源码](https://github.com/qemu/qemu/blob/v4.1.1/target/riscv/op_helper.c#L69-L95) · [宿主 GDB](logs/dual-gdb/host-gdb.log) · [来宾 GDB](logs/dual-gdb/guest-gdb.log) · [TCG 指令日志](logs/dual-gdb/tcg-instructions.log) · [串口日志](logs/dual-gdb/serial.log)
 
 ---
 
@@ -199,7 +199,7 @@ bash tools/check_dual_gdb.sh \
 PATH=/usr/bin:/bin python3 tools/check_module2.py --logs "$run_logs/module2"
 ~~~
 
-默认 `make qemu` 执行 `hello`。模块二启动记录的关键输出如下。 [启动串口日志](../validation/module2-cow-regression/hello-qemu.log)
+默认 `make qemu` 执行 `hello`。模块二启动记录的关键输出如下。 [启动串口日志](logs/module2-cow-regression/hello-qemu.log)
 
 ~~~text
 kernel_execve: pid = 2, name = "hello".
@@ -212,7 +212,7 @@ init check memory pass.
 
 ### 5.2 `make grade` 评分
 
-QEMU 4.1.1 下，仓库当前评分脚本使用 `-kernel` 加载内核并检查串口，13 个用例均通过，合计 **130/130**。`ba423ae` 版本的评分脚本在同版本 QEMU 下未取得串口输出，日志记录 **0/120**。两个分数分别来自当时的脚本和用例集。 [当前评分日志](../validation/cow-grade/qemu-4.1.1-current-grade.log) · [早期评分日志](../validation/cow-grade/qemu-4.1.1-original-grade.log)
+QEMU 4.1.1 下，仓库当前评分脚本使用 `-kernel` 加载内核并检查串口，13 个用例均通过，合计 **130/130**。`ba423ae` 版本的评分脚本在同版本 QEMU 下未取得串口输出，日志记录 **0/120**。两个分数分别来自当时的脚本和用例集。 [当前评分日志](logs/cow-grade/qemu-4.1.1-current-grade.log) · [早期评分日志](logs/cow-grade/qemu-4.1.1-original-grade.log)
 
 | 用例 | 覆盖范围 |
 | --- | --- |
@@ -225,11 +225,21 @@ QEMU 4.1.1 下，仓库当前评分脚本使用 `-kernel` 加载内核并检查�
 
 | 检查 | 结果与证据 |
 | --- | --- |
-| 模块二 5 组回归 | `internals`、`hello`、`yield`、`pgdir`、`module2` 均通过。覆盖 ELF 拒绝、分配失败、写回退出码与回收、真实 exec 替换。 [模块二日志](../validation/module2-cow-regression/) |
-| 模块三 8 组回归 | `internals`、`module3`、`forktest`、`forktree`、`exit`、`badarg`、`spin`、`waitkill` 均通过。每组都有 `init check memory pass.`。 [模块三日志](../validation/module3-qemu411/) |
-| 分配失败和 COW | 普通复制与 COW 复制分别限制为 0–7 个空闲物理页，`do_fork` 测试使用 0–12 页预算。检查失败回滚、COW 引用为 1 时复用、写缺页分配失败和跨页写回拒绝。 [内核自测日志](../validation/module3-qemu411/internals-qemu.log) |
-| 非法访存附加运行 | `faultread`、`faultreadkernel`、`testbss` 分别单独运行，串口均确认用户进程退出后通过内存回收检查。 [faultread](../validation/cow-grade/faultread-qemu.log) · [faultreadkernel](../validation/cow-grade/faultreadkernel-qemu.log) · [testbss](../validation/cow-grade/testbss-qemu.log) |
-| 双 GDB | 脚本核对 U 态 `ecall` 委派、来宾 `do_fork` 的 `epc`、父子不同的 `a0` 和程序正常结束。 [断言脚本](../code/tools/check_dual_gdb.sh) · [日志目录](../validation/dual-gdb/) |
+| 模块二 5 组回归 | `internals`、`hello`、`yield`、`pgdir`、`module2` 均通过。覆盖 ELF 拒绝、分配失败、写回退出码与回收、真实 exec 替换。 [模块二日志](logs/module2-cow-regression/) |
+| 模块三 8 组回归 | `internals`、`module3`、`forktest`、`forktree`、`exit`、`badarg`、`spin`、`waitkill` 均通过。每组都有 `init check memory pass.`。 [模块三日志](logs/module3-qemu411/) |
+| 分配失败和 COW | 普通复制与 COW 复制分别限制为 0–7 个空闲物理页，`do_fork` 测试使用 0–12 页预算。检查失败回滚、COW 引用为 1 时复用、写缺页分配失败和跨页写回拒绝。 [内核自测日志](logs/module3-qemu411/internals-qemu.log) |
+| 非法访存附加运行 | `faultread`、`faultreadkernel`、`testbss` 分别单独运行，串口均确认用户进程退出后通过内存回收检查。 [faultread](logs/cow-grade/faultread-qemu.log) · [faultreadkernel](logs/cow-grade/faultreadkernel-qemu.log) · [testbss](logs/cow-grade/testbss-qemu.log) |
+| 双 GDB | 脚本核对 U 态 `ecall` 委派、来宾 `do_fork` 的 `epc`、父子不同的 `a0` 和程序正常结束。 [断言脚本](../code/tools/check_dual_gdb.sh) · [日志目录](logs/dual-gdb/) |
+
+### 5.4 运行结果图
+
+以下图片根据存档日志的实际输出节选生成。完整记录见 [日志目录](logs/)。
+
+![首个用户程序 hello 的启动、退出和内存回收](images/qemu-hello.png)
+
+![QEMU 4.1.1 的 make grade 评分节选，130/130](images/grade.png)
+
+![双 GDB 的 fork 寄存器与串口输出节选](images/dual-gdb.png)
 
 ---
 
@@ -288,4 +298,5 @@ QEMU 4.1.1 下，仓库当前评分脚本使用 `-kernel` 加载内核并检查�
 | [`prompt.md`](prompt.md) | 各模块规格、提问示例和实际问题记录。 |
 | [`module3.md`](module3.md) | 用户进程复制、COW 状态及失败回滚的实验记录。 |
 | [`lab5-答辩复习.md`](lab5-答辩复习.md) | 模块讲解、源码地图与调试演示。 |
-| [`validation/`](../validation/) | 评分、模块回归及双 GDB 的原始日志。 |
+| [images/](images/) | 启动、评分及双 GDB 的日志节选图。 |
+| [logs/](logs/) | 评分、模块回归及双 GDB 的完整日志。 |
