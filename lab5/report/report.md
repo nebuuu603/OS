@@ -407,6 +407,61 @@ QEMU 4.1.1 的 `trans_ecall` 生成异常操作并结束翻译块。`riscv_cpu_d
 `trans_sret` 生成对 `helper_sret` 的调用并结束翻译块。helper 以 `sepc` 为返回目标，按 `SPP`、`SPIE` 恢复特权级和中断状态。TCG 的 `in_asm` 日志记录进入翻译的指令，宿主断点记录运行时状态。翻译块可缓存并重复执行，故两类日志的出现次数可能不同。 [返回源码](https://github.com/qemu/qemu/blob/v4.1.1/target/riscv/op_helper.c#L69-L95) · [宿主 GDB](logs/dual-gdb/host-gdb.log) · [来宾 GDB](logs/dual-gdb/guest-gdb.log) · [TCG 指令日志](logs/dual-gdb/tcg-instructions.log) · [串口日志](logs/dual-gdb/serial.log)
 
 ---
+### challenge2
+执行 execve 时装入用户地址空间
+
+系统启动后，`init_main()` 创建 user_main()
+
+于是 user_main() 执行：
+KERNEL_EXECVE2(TEST, TESTSTART, TESTSIZE);
+
+随后进入：
+kernel_execve
+    -> do_execve
+        -> load_icode
+            -> 创建 mm
+            -> 建立用户页表
+            -> 为 ELF 段分配用户页
+            -> 将代码和数据复制到用户页
+            -> 设置用户 sp、epc、sstatus
+        -> forkrets
+        -> sret
+        -> 进入 exit 用户程序
+
+与常用操作系统的区别:
+
+常用操作系统一般是：
+shell 启动程序
+    -> execve("program", ...)
+    -> 文件系统查找 program
+    -> 从磁盘读取 ELF
+    -> 建立用户地址空间
+    -> 加载或按需映射代码页
+    -> 进入用户态
+
+而当前 uCore 实验是：
+编译时把用户 ELF 嵌入内核
+    -> 内核通过链接器符号找到 ELF
+    -> exec 时直接使用内存中的 ELF
+    -> 建立用户地址空间
+    -> 进入用户态
+
+原因:
+
+因为当前实验重点是：
+- 进程创建；
+- 地址空间建立；
+- 页表管理；
+- fork/COW；
+- 用户态与内核态切换；
+并不是实现完整的文件系统和程序装载器。
+
+将用户程序静态嵌入内核可以：
+1. 避免依赖文件系统；
+2. 简化 execve 的实现；
+3. 让测试环境更加确定；
+4. 方便通过 make build-exit、`make build-module3` 切换测试程序；
+5. 让实验集中考察虚拟内存和进程机制。
 
 ## 五、测试与验证
 
