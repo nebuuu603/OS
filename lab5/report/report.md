@@ -324,6 +324,9 @@ COW 使用 Sv39 软件位 `PTE_COW=0x100` 记下原先可写的共享映射。fo
 
 ![写入处理流程](images/cow2.png)
 
+详见
+[challenge过程](challenge实验过程.md)
+
 
 #### 提示词
 
