@@ -320,8 +320,11 @@ COW 使用 Sv39 软件位 `PTE_COW=0x100` 记下原先可写的共享映射。fo
 
 结合 Dirty COW 的防御性分析，内核需要同时确认 VMA 的逻辑写权限和实际写入所用的 PTE。私有化、更新页表、引用管理与写入需遵守同一套同步规则。本实验验证范围为单核匿名页的权限检查、写入隔离和失败处理。 [COW 用户态自测](logs/module3-qemu411/module3-qemu.log) · [COW 内核自测](logs/module3-qemu411/internals-qemu.log)
 
+
+单个页面的状态转换
 ![单个页面的状态转换](images/cow.png)
 
+写入处理流程
 ![写入处理流程](images/cow2.png)
 
 详见
