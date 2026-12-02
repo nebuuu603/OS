@@ -19,7 +19,7 @@
 
 跨页写回测试让目标范围的 VMA 允许写，但后一页没有 PTE 映射。`copy_to_user` 返回失败后，第一页的边界字节及其他进程仍共享的物理页字节保持原值。补充验证与双 GDB 实测见 [实验报告](report.md) 和 [QEMU 4.1.1 COW 日志](../validation/module3-qemu411/internals-qemu.log)。
 
-## Spec 与实际采用的实现约束
+## Spec与实际采用的实现约束
 
 - 正常返回：父 PID 为正，子 a0=0；保留用户栈和已推进的 epc。
 - 独立性：普通 fork 子页内容相同，物理页不同，修改相互不可见。
