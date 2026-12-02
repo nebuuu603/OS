@@ -320,6 +320,11 @@ COW 使用 Sv39 软件位 `PTE_COW=0x100` 记下原先可写的共享映射。fo
 
 结合 Dirty COW 的防御性分析，内核需要同时确认 VMA 的逻辑写权限和实际写入所用的 PTE。私有化、更新页表、引用管理与写入需遵守同一套同步规则。本实验验证范围为单核匿名页的权限检查、写入隔离和失败处理。 [COW 用户态自测](logs/module3-qemu411/module3-qemu.log) · [COW 内核自测](logs/module3-qemu411/internals-qemu.log)
 
+![单个页面的状态转换](images/cow.png)
+
+![写入处理流程](images/cow2.png)
+
+
 #### 提示词
 
 [PROMPT]
@@ -401,10 +406,10 @@ QEMU 4.1.1 的 `trans_ecall` 生成异常操作并结束翻译块。`riscv_cpu_d
 
 ### 5.1 编译、启动与复现
 
-在课程环境的 `OS/lab5/code` 目录运行以下命令。`Makefile` 与 `tools/grade.sh` 使用课程初始提交 `73f7768` 的版本。
+在课程环境的 `OS/lab5/code` 目录运行以下命令
 
 ~~~bash
-make -j2
+
 make grade
 ~~~
 
@@ -412,7 +417,6 @@ make grade
 
 ~~~bash
 make build-hello
-qemu-system-riscv64 -machine virt -nographic -bios default -kernel bin/ucore.img
 ~~~
 
 ![make qemu结果](images/makeqemu.png)
@@ -423,7 +427,7 @@ qemu-system-riscv64 -machine virt -nographic -bios default -kernel bin/ucore.img
 
 ### 5.3 模块回归与附加验证
 
-| 检查 | 结果与证据 |
+| 检查 | 结果 |
 | --- | --- |
 | 模块二 5 组回归 | `internals`、`hello`、`yield`、`pgdir`、`module2` 均通过。覆盖 ELF 拒绝、分配失败、写回退出码与回收、真实 exec 替换。 [模块二日志](logs/module2-cow-regression/) |
 | 模块三 8 组回归 | `internals`、`module3`、`forktest`、`forktree`、`exit`、`badarg`、`spin`、`waitkill` 均通过。每组都有 `init check memory pass.`。 [模块三日志](logs/module3-qemu411/) |
@@ -455,7 +459,7 @@ qemu-system-riscv64 -machine virt -nographic -bios default -kernel bin/ucore.img
 3. COW 验证使用匿名用户页。文件共享映射、页缓存及其并发修改需要额外的同步机制。
 4. 进程控制提供 `kill`、等待和孤儿接管等基本语义。完整信号投递、进程组、凭证和文件描述符生命周期超出本实验范围。
 
-### 6.3 提示词、Bug 与解决过程
+### 6.3 Bug 与解决过程
 
 | 问题 | 定位与处理 |
 | --- | --- |
@@ -465,7 +469,7 @@ qemu-system-riscv64 -machine virt -nographic -bios default -kernel bin/ucore.img
 | `spin` 无法继续 | 通过串口定位到子进程忙循环，令每次时钟中断请求调度，父进程恢复后可执行 `kill` 和 `wait`。 |
 | 评分无串口和宿主 GDB 参数被优化 | 当时用 `-kernel` 和串口匹配进行本地调试。双调试切换到异常分发函数和返回 helper，再用来宾 trapframe 核对 CSR 状态。 |
 
-[提示词记录](prompt.md) · [实现过程中的排错记录](module3.md#bug-与排查过程)
+[实现过程中的排错记录](module3.md#bug-与排查过程)
 
 ### 6.4 小组协作说明
 
