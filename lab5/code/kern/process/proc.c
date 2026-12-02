@@ -342,21 +342,48 @@ put_pgdir(struct mm_struct *mm)
 //   1. a kernel thread has current->mm == NULL, so the child inherits NULL and
 //      shares the kernel address space (nothing to duplicate);
 //   2. CLONE_VM threads would share the parent's mm directly;
-//   3. copying a real user address space is left to a later lab.
+//   3. 普通 fork 复制 VMA 和物理页；失败时不发布半成品 mm。
 static int
 copy_mm(uint32_t clone_flags, struct proc_struct *proc)
 {
     struct mm_struct *mm = current->mm;
 
-    if (mm != NULL && !(clone_flags & CLONE_VM))
+    if (mm == NULL)
     {
-        return -E_UNSPECIFIED;
+        return 0;
     }
+    if (!(clone_flags & CLONE_VM))
+    {
+        struct mm_struct *old_mm = mm;
+        int ret = -E_NO_MEM;
+        if ((mm = mm_create()) == NULL)
+            return ret;
+        if ((ret = setup_pgdir(mm)) != 0)
+            goto bad_mm;
+        lock_mm(old_mm);
+        ret = dup_mmap(mm, old_mm);
+        unlock_mm(old_mm);
+        if (ret != 0)
+        {
+            exit_mmap(mm);
+            put_pgdir(mm);
+            goto bad_mm;
+        }
+        mm_count_inc(mm);
+        proc->mm = mm;
+        proc->pgdir = (uintptr_t)mm->pgdir;
+        return 0;
+    bad_mm:
+        mm_destroy(mm);
+        return ret;
+    }
+    mm_count_inc(mm);
     proc->mm = mm;
+    proc->pgdir = (uintptr_t)mm->pgdir;
     return 0;
 }
 
-//lab5 function3 YOUR CODE update copy_mm
+// lab5 function3：成员 C，copy_mm 支持私有复制和 CLONE_VM 引用计数。
 
 
 
@@ -662,7 +689,8 @@ copy_thread(struct proc_struct *proc, uintptr_t esp, struct trapframe *tf)
     proc->tf = (struct trapframe *)(proc->kstack + KSTACKSIZE) - 1;
     *proc->tf = *tf;
     proc->tf->gpr.a0 = 0;
-    proc->tf->gpr.sp = (esp != 0) ? esp : (uintptr_t)proc->tf;
+    proc->tf->gpr.sp = (esp != 0) ? esp :
+        ((tf->status & SSTATUS_SPP) ? (uintptr_t)proc->tf : tf->gpr.sp);
     proc->context.ra = (uintptr_t)forkret;
     proc->context.sp = (uintptr_t)proc->tf;
 }
@@ -696,7 +724,7 @@ do_fork(uint32_t clone_flags, uintptr_t stack, struct trapframe *tf)
     {
         goto bad_fork_cleanup_proc;
     }
-    if (copy_mm(clone_flags, proc) != 0)
+    if ((ret = copy_mm(clone_flags, proc)) != 0)
     {
         goto bad_fork_cleanup_kstack;
     }
@@ -728,7 +756,7 @@ bad_fork_cleanup_proc:
     goto fork_out;
 }
 
-//lab5 function3 YOUR CODE
+// lab5 function3：成员 C，子进程 a0=0，父进程返回 PID，失败逐级回收。
 
 
 int do_exit(int error_code)

@@ -80,6 +80,7 @@ default_init_memmap(struct Page *base, size_t n) {
                 break;
             } else if (list_next(le) == &free_list) {
                 list_add(le, &(base->page_link));
+                break; // 已插入末尾，不能继续遍历刚插入的节点。
             }
         }
     }
@@ -139,6 +140,7 @@ default_free_pages(struct Page *base, size_t n) {
                 break;
             } else if (list_next(le) == &free_list) {
                 list_add(le, &(base->page_link));
+                break; // 插入后必须终止，否则会再次访问 base 并破坏链表。
             }
         }
     }

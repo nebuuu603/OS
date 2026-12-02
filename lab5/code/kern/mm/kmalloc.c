@@ -89,7 +89,7 @@ static void *__slob_get_free_pages(gfp_t gfp, int order)
 
 static inline void __slob_free_pages(unsigned long kva, int order)
 {
-	free_pages(kva2page(kva), 1 << order);
+        free_pages(kva2page((void *)kva), 1 << order);
 }
 
 static void slob_free(void *b, int size);
@@ -184,11 +184,43 @@ static void slob_free(void *block, int size)
 	{
 		cur->units += b->units;
 		cur->next = b->next;
+		b = cur;
 	}
 	else
 		cur->next = b;
 
 	slobfree = cur;
+
+	/* fork 压力测试会扩展 SLOB arena；将合并后的完整空闲页还给 PMM。
+	 * 两侧不足一页的块仍保留在链表内，不能回收包含活对象的页面。 */
+	uintptr_t start = ROUNDUP((uintptr_t)b, PAGE_SIZE);
+	uintptr_t end = ROUNDDOWN((uintptr_t)(b + b->units), PAGE_SIZE);
+	// size==PAGE_SIZE 是 slob_alloc 刚向 PMM 申请后加入 arena 的页面。
+	// 此时不能立即还回去，否则分配器会无限地申请/释放同一页。
+	if (size != PAGE_SIZE && start < end)
+	{
+		slob_t *prev = slobfree;
+		while (prev->next != b)
+			prev = prev->next;
+		slob_t *next = b->next;
+		uintptr_t block_end = (uintptr_t)(b + b->units);
+		if (end < block_end)
+		{
+			slob_t *tail = (slob_t *)end;
+			tail->units = (block_end - end) / SLOB_UNIT;
+			tail->next = next;
+			next = tail;
+		}
+		if ((uintptr_t)b < start)
+		{
+			b->units = (start - (uintptr_t)b) / SLOB_UNIT;
+			b->next = next;
+		}
+		else
+			prev->next = next;
+		slobfree = prev;
+		free_pages(kva2page((void *)start), (end - start) / PAGE_SIZE);
+	}
 
 	spin_unlock_irqrestore(&slob_lock, flags);
 }

@@ -433,7 +433,63 @@ void exit_range(pde_t *pgdir, uintptr_t start, uintptr_t end)
 }
 
 
-//lab5 function3 YOUR CODE 
+// lab5 function3：成员 C。share=true 建立 COW，而非共享可写映射。
+// 调用方负责锁住源 mm，并在失败时回收目标页表（包括空的中间页表）。
+int copy_range(pde_t *to, pde_t *from, uintptr_t start, uintptr_t end, bool share)
+{
+    assert(to != from);
+    assert(start % PGSIZE == 0 && end % PGSIZE == 0);
+    assert(USER_ACCESS(start, end));
+    // COW 修改父页权限前先完成所有可能失败的页表分配。
+    if (share)
+    {
+        for (uintptr_t addr = start; addr < end; addr += PGSIZE)
+        {
+            pte_t *src = get_pte(from, addr, 0);
+            if (src != NULL && (*src & PTE_V) && get_pte(to, addr, 1) == NULL)
+                return -E_NO_MEM;
+        }
+    }
+    for (uintptr_t addr = start; addr < end; addr += PGSIZE)
+    {
+        pte_t *src = get_pte(from, addr, 0);
+        if (src == NULL || !(*src & PTE_V))
+            continue; // 未映射页（含栈保护页）不复制。
+        pte_t *dst = get_pte(to, addr, 1);
+        if (dst == NULL)
+            return -E_NO_MEM;
+        assert(*dst == 0);
+        uint32_t perm = *src & 0x3ff;
+        struct Page *page = pte2page(*src);
+        if (share)
+        {
+            if (perm & PTE_W)
+                perm = (perm & ~PTE_W) | PTE_COW;
+            // 已有 COW 标记保留，真正只读页仍不带 COW 标记。
+            int ret = page_insert(to, page, addr, perm);
+            assert(ret == 0); // 上面的预分配保证不再分配内存。
+            *src = pte_create(page2ppn(page), perm);
+            tlb_invalidate(from, addr);
+        }
+        else
+        {
+            struct Page *copy = alloc_page();
+            if (copy == NULL)
+                return -E_NO_MEM;
+            memcpy(page2kva(copy), page2kva(page), PGSIZE);
+            // 从 COW 地址空间做普通复制后，新物理页恢复原可写语义。
+            if (perm & PTE_COW)
+                perm = (perm | PTE_W) & ~PTE_COW;
+            int ret = page_insert(to, copy, addr, perm);
+            if (ret != 0)
+            {
+                free_page(copy);
+                return ret;
+            }
+        }
+    }
+    return 0;
+}
 
 
 // Insert or replace the mapping at la.

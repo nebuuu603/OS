@@ -202,7 +202,51 @@ out:
     return ret;
 }
 
-//lab5 function3 YOUR CODE 
+// lab5 function3：成员 C。目标必须是独立的新 mm；失败由 copy_mm 统一清理。
+static int dup_mmap_mode(struct mm_struct *to, struct mm_struct *from, bool cow)
+{
+    assert(to != NULL && from != NULL && to != from);
+    assert(to->pgdir != NULL && from->pgdir != NULL && to->map_count == 0);
+    list_entry_t *head = &from->mmap_list, *le = head;
+    while ((le = list_next(le)) != head)
+    {
+        struct vma_struct *src = le2vma(le, list_link);
+        struct vma_struct *dst = vma_create(src->vm_start, src->vm_end, src->vm_flags);
+        if (dst == NULL)
+            return -E_NO_MEM;
+        insert_vma_struct(to, dst);
+        if (cow)
+        {
+            // 跨全部 VMA 预分配，保证失败不遗留父进程只读权限。
+            for (uintptr_t addr = src->vm_start; addr < src->vm_end; addr += PGSIZE)
+            {
+                pte_t *pte = get_pte(from->pgdir, addr, 0);
+                if (pte != NULL && (*pte & PTE_V) &&
+                    get_pte(to->pgdir, addr, 1) == NULL)
+                    return -E_NO_MEM;
+            }
+        }
+    }
+    le = head;
+    while ((le = list_next(le)) != head)
+    {
+        struct vma_struct *vma = le2vma(le, list_link);
+        int ret = copy_range(to->pgdir, from->pgdir, vma->vm_start, vma->vm_end, cow);
+        if (ret != 0)
+            return ret;
+    }
+    return 0;
+}
+
+int dup_mmap(struct mm_struct *to, struct mm_struct *from)
+{
+    return dup_mmap_mode(to, from, 0);
+}
+
+int dup_mmap_cow(struct mm_struct *to, struct mm_struct *from)
+{
+    return dup_mmap_mode(to, from, 1);
+}
 
 
 
