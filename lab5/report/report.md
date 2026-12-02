@@ -8,8 +8,8 @@
 | 小组成员 | 2411843 王鹏钧、2412854 于子朔、2412855 张雅程 |
 | 实验记录 | 2026-11-25 至 2026-12-02（根据仓库提交记录） |
 | 源码目录 | `OS/lab5/code` |
-| 验证版本 | `44baa1f` |
-| 评分结果 | QEMU 4.1.1 下仓库当前 `make grade` 得分 **130/130** |
+| 存档验证对应版本 | `44baa1f` |
+| 评分记录 | QEMU 4.1.1 下历史调试评分为 **130/130**。课程脚本的最新评分待在课程环境复测。 |
 
 ### 小组分工
 
@@ -43,11 +43,11 @@
 | 宿主系统 | Windows，使用 WSL 2 Ubuntu 22.04 |
 | 交叉编译器 | `riscv64-unknown-elf-gcc` 10.2.0 |
 | 模拟平台 | QEMU `virt`，RV64，单核实验 |
-| 主评分与模块三回归 | QEMU 4.1.1 |
+| 历史调试评分与模块三回归 | QEMU 4.1.1 |
 | 模块二回归 | QEMU 6.2、OpenSBI 0.9 |
 | 双 GDB | 宿主 `gdb` 调试带符号的 QEMU 4.1.1，来宾 `gdb-multiarch` 调试 uCore 和用户 ELF |
 
-QEMU 4.1.1 双调试串口记录显示固件为 OpenSBI v0.4。评分与双调试使用同一 QEMU 版本，模块二回归的环境见成员记录。 [QEMU 版本](logs/dual-gdb/qemu-version.log) · [固件与内核串口输出](logs/dual-gdb/serial.log) · [模块二环境](../MEMBER_B.md#运行与验证)
+QEMU 4.1.1 双调试串口记录显示固件为 OpenSBI v0.4。历史调试评分与双调试使用同一 QEMU 版本，模块二回归的环境见成员记录。 [QEMU 版本](logs/dual-gdb/qemu-version.log) · [固件与内核串口输出](logs/dual-gdb/serial.log) · [模块二环境](../MEMBER_B.md#运行与验证)
 
 ### 2.2 AI 辅助工具记录
 
@@ -184,22 +184,21 @@ QEMU 4.1.1 的 `trans_ecall` 生成异常操作并结束翻译块。`riscv_cpu_d
 
 ### 5.1 编译、启动与复现
 
-以下命令在 WSL 的 `OS/lab5/code` 目录执行。QEMU 4.1.1 的 PATH 与源码构建产物路径取自实验记录，可按安装位置调整。模块二回归使用系统 QEMU 6.2。复跑日志输出到临时目录。
+在课程环境的 `OS/lab5/code` 目录运行以下命令。`Makefile` 与 `tools/grade.sh` 使用课程初始提交 `73f7768` 的版本。
 
 ~~~bash
-run_logs=$(mktemp -d)
-export PATH="$HOME/.local/opt/qemu-4.1.1/bin:/usr/bin:/bin"
-qemu-system-riscv64 --version
 make -j2
 make grade
-python3 tools/check_module3.py --logs "$run_logs/module3"
-bash tools/check_dual_gdb.sh \
-    "$HOME/.local/src/qemu-4.1.1-lab5/build/riscv64-softmmu/qemu-system-riscv64" \
-    "$run_logs/dual-gdb"
-PATH=/usr/bin:/bin python3 tools/check_module2.py --logs "$run_logs/module2"
 ~~~
 
-默认 `make qemu` 执行 `hello`。模块二启动记录的关键输出如下。 [启动串口日志](logs/module2-cow-regression/hello-qemu.log)
+本地调试可直接用 QEMU 启动默认用户程序 `hello`，以单独检查串口输出。
+
+~~~bash
+make build-hello
+qemu-system-riscv64 -machine virt -nographic -bios default -kernel bin/ucore.img
+~~~
+
+历史模块二启动记录的关键输出如下。 [启动串口日志](logs/module2-cow-regression/hello-qemu.log)
 
 ~~~text
 kernel_execve: pid = 2, name = "hello".
@@ -212,7 +211,7 @@ init check memory pass.
 
 ### 5.2 `make grade` 评分
 
-QEMU 4.1.1 下，仓库当前评分脚本使用 `-kernel` 加载内核并检查串口，13 个用例均通过，合计 **130/130**。`ba423ae` 版本的评分脚本在同版本 QEMU 下未取得串口输出，日志记录 **0/120**。两个分数分别来自当时的脚本和用例集。 [当前评分日志](logs/cow-grade/qemu-4.1.1-current-grade.log) · [早期评分日志](logs/cow-grade/qemu-4.1.1-original-grade.log)
+历史调试在 QEMU 4.1.1 下通过 `-kernel` 加载内核并检查串口，13 个用例通过，合计 **130/130**。同版本 QEMU 的历史对照运行使用课程原版评分脚本，因未取得串口输出记录 **0/120**。当前已恢复课程原版脚本，评分以课程环境的后续运行结果为准。 [历史调试评分日志](logs/cow-grade/qemu-4.1.1-current-grade.log) · [课程原版脚本历史日志](logs/cow-grade/qemu-4.1.1-original-grade.log)
 
 | 用例 | 覆盖范围 |
 | --- | --- |
@@ -229,7 +228,7 @@ QEMU 4.1.1 下，仓库当前评分脚本使用 `-kernel` 加载内核并检查�
 | 模块三 8 组回归 | `internals`、`module3`、`forktest`、`forktree`、`exit`、`badarg`、`spin`、`waitkill` 均通过。每组都有 `init check memory pass.`。 [模块三日志](logs/module3-qemu411/) |
 | 分配失败和 COW | 普通复制与 COW 复制分别限制为 0–7 个空闲物理页，`do_fork` 测试使用 0–12 页预算。检查失败回滚、COW 引用为 1 时复用、写缺页分配失败和跨页写回拒绝。 [内核自测日志](logs/module3-qemu411/internals-qemu.log) |
 | 非法访存附加运行 | `faultread`、`faultreadkernel`、`testbss` 分别单独运行，串口均确认用户进程退出后通过内存回收检查。 [faultread](logs/cow-grade/faultread-qemu.log) · [faultreadkernel](logs/cow-grade/faultreadkernel-qemu.log) · [testbss](logs/cow-grade/testbss-qemu.log) |
-| 双 GDB | 脚本核对 U 态 `ecall` 委派、来宾 `do_fork` 的 `epc`、父子不同的 `a0` 和程序正常结束。 [断言脚本](../code/tools/check_dual_gdb.sh) · [日志目录](logs/dual-gdb/) |
+| 双 GDB | 历史调试记录核对了 U 态 `ecall` 委派、来宾 `do_fork` 的 `epc`、父子不同的 `a0` 和程序正常结束。 [日志目录](logs/dual-gdb/) |
 
 ### 5.4 运行结果图
 
@@ -237,7 +236,7 @@ QEMU 4.1.1 下，仓库当前评分脚本使用 `-kernel` 加载内核并检查�
 
 ![首个用户程序 hello 的启动、退出和内存回收](images/qemu-hello.png)
 
-![QEMU 4.1.1 的 make grade 评分节选，130/130](images/grade.png)
+![QEMU 4.1.1 的历史调试评分节选，130/130](images/grade.png)
 
 ![双 GDB 的 fork 寄存器与串口输出节选](images/dual-gdb.png)
 
@@ -271,7 +270,7 @@ QEMU 4.1.1 下，仓库当前评分脚本使用 `-kernel` 加载内核并检查�
 | COW 首次写入或状态写回失败 | 将 Trap 的 `tval` 接到 COW 处理，合法写入保留 `epc`。退出码写入前逐页确认可写并处理 COW，用跨页测试检查无部分写入。 |
 | 进程树压力测试后空闲页数异常 | 检查 PMM 空闲链表插入和 SLOB 的整页回收。修正链表插入后继续遍历的问题，并区分 SLOB 扩容和常规释放，避免刚加入的整页被立即收回。 |
 | `spin` 无法继续 | 通过串口定位到子进程忙循环，令每次时钟中断请求调度，父进程恢复后可执行 `kill` 和 `wait`。 |
-| 评分无串口和宿主 GDB 参数被优化 | 评分改用 `-kernel` 和串口匹配。双调试切换到稳定的异常分发函数和返回 helper，再用来宾 trapframe 核对 CSR 状态。 |
+| 评分无串口和宿主 GDB 参数被优化 | 当时用 `-kernel` 和串口匹配进行本地调试。双调试切换到异常分发函数和返回 helper，再用来宾 trapframe 核对 CSR 状态。 |
 
 提示词把状态、执行顺序和失败条件写成可检查的规格。比如 fork 明确要求子 `a0=0`、继承 `epc/sp`、父页在预分配失败后保持原值，并配套检查进程数和空闲页。 [提示词记录](prompt.md) · [实现过程中的排错记录](module3.md#bug-与排查过程)
 

@@ -22,6 +22,7 @@ makeopts="--quiet --no-print-directory -j"
 make_print() {
     echo `$make $makeopts print-$1`
 }
+echo `$make`
 
 ## command tools
 awk='awk'
@@ -31,10 +32,25 @@ grep='grep'
 rm='rm -f'
 sed='sed'
 
-## QEMU and serial output
+## symbol table
+sym_table='obj/kernel.sym'
+
+## gdb & gdbopts
+gdb="$(make_print GDB)"
+gdbport='1234'
+
+gdb_in="$(make_print GRADE_GDB_IN)"
+
+## qemu & qemuopts
 qemu="$(make_print qemu)"
-osimg="$(make_print ucoreimg)"
+
 qemu_out="$(make_print GRADE_QEMU_OUT)"
+
+if $qemu -nographic -help | grep -q '^-gdb'; then
+    qemugdb="-gdb tcp::$gdbport"
+else
+    qemugdb="-s -p $gdbport"
+fi
 
 ## default variables
 default_timeout=90
@@ -107,19 +123,39 @@ fail() {
 }
 
 run_qemu() {
+    qemuextra=
+    if [ "$brkfun" ]; then
+        qemuextra="-S $qemugdb"
+    fi
+
     if [ -z "$timeout" ] || [ $timeout -le 0 ]; then
         timeout=$default_timeout;
     fi
 
     t0=$(get_time)
-    rm -f -- "$qemu_out"
-    # The grading kernel shuts down through SBI. Bound the wait if it stalls.
-    timeout -k 2s "${timeout}s" "$qemu" -machine virt -nographic -bios default \
-        -kernel "$osimg" -serial "file:$qemu_out" -monitor none -no-reboot > "$out"
-    status=$?
-    if [ "$status" -ne 0 ]; then
-        echo "QEMU failed for $tag (exit $status)" >&2
-        return "$status"
+    (
+        ulimit -t $timeout
+        exec $qemu -nographic $qemuopts -serial file:$qemu_out -monitor null -no-reboot $qemuextra
+    ) > $out 2> $err &
+    pid=$!
+
+    sleep 1
+
+    if [ -n "$brkfun" ]; then
+        brkaddr=`$grep " $brkfun\$" $sym_table | $sed -e's/ .*$//g'`
+        brkaddr_phys=`echo $brkaddr | sed "s/^c0/00/g"`
+        (
+            echo "target remote localhost:$gdbport"
+            echo "break *0x$brkaddr"
+            if [ "$brkaddr" != "$brkaddr_phys" ]; then
+                echo "break *0x$brkaddr_phys"
+            fi
+            echo "continue"
+        ) > $gdb_in
+
+        $gdb -batch -nx -x $gdb_in > /dev/null 2>&1
+
+        kill $pid > /dev/null 2>&1
     fi
 }
 
@@ -137,7 +173,7 @@ build_run() {
         exit 1
     fi
 
-    run_qemu || exit 1
+    run_qemu
 
     show_time
 
@@ -268,6 +304,18 @@ quick_check() {
     shift
     check_result "$tag" check_regexps "$@"
 }
+
+## kernel image
+osimg=$(make_print ucoreimg)
+
+## swap image
+swapimg=$(make_print swapimg)
+
+## set default qemu-options
+qemuopts="-machine virt -nographic -bios default -device loader,file=bin/ucore.img,addr=0x80200000"
+
+## set break-function, default is readline
+brkfun=readline
 
 default_check() {
     pts=7

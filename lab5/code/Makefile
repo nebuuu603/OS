@@ -220,14 +220,14 @@ qemu: $(UCOREIMG) $(SWAPIMG) $(SFSIMG)
 		-machine virt \
 		-nographic \
 		-bios default \
-		-kernel $(UCOREIMG)
+		-device loader,file=$(UCOREIMG),addr=0x80200000
 
 debug: $(UCOREIMG) $(SWAPIMG) $(SFSIMG)
 	$(V)$(QEMU) \
 		-machine virt \
 		-nographic \
 		-bios default \
-		-kernel $(UCOREIMG)\
+		-device loader,file=$(UCOREIMG),addr=0x80200000\
 		-s -S
 
 gdb:
@@ -261,16 +261,16 @@ TOUCH_FILES		:= kern/process/proc.c
 
 MAKEOPTS		:= --quiet --no-print-directory
 
+GRADE_TMP	:= /tmp/lab5_grade
+
 grade:
-	$(V)grade_tmp=$$(mktemp -d "$${TMPDIR:-/tmp}/lab5-grade.XXXXXX") && \
-	if tar --exclude=.git --exclude=.vscode --exclude=vcs --exclude=./$(OBJDIR) --exclude=./$(BINDIR) -cf - . | tar -C "$$grade_tmp" -xf - && \
-	   python3 tools/inject.py "$$grade_tmp" && \
-	   (cd "$$grade_tmp" && $(SH) tools/grade.sh); then \
-	    $(RM) -r "$$grade_tmp"; \
-	else \
-	    printf 'Grading files: %s\n' "$$grade_tmp" >&2; \
-	    exit 1; \
-	fi
+	$(V)$(MAKE) $(MAKEOPTS) clean
+	$(V)$(RM) -rf $(GRADE_TMP)
+	$(V)$(MKDIR) $(GRADE_TMP)
+	$(V)tar -C . --exclude=.git --exclude=.vscode --exclude=vcs -cf - . | tar -C $(GRADE_TMP) -xf -
+	$(V)python3 tools/inject.py $(GRADE_TMP)
+	$(V)cd $(GRADE_TMP) && $(SH) tools/grade.sh
+	$(V)$(RM) -rf $(GRADE_TMP)
 
 touch:
 	$(V)$(foreach f,$(TOUCH_FILES),$(TOUCH) $(f))
