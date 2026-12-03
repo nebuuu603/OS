@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""在 Linux/WSL 临时副本中执行模块三的内核和用户态测试。"""
+"""执行模块三的内核和用户态测试。"""
 import argparse
 from pathlib import Path
 import re
