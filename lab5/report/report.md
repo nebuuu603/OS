@@ -408,7 +408,8 @@ QEMU 4.1.1 的 `trans_ecall` 生成异常操作并结束翻译块。`riscv_cpu_d
 
 ---
 ### challenge2
-执行 execve 时装入用户地址空间
+编译时加载到内存
+随后执行 execve 时装入用户地址空间
 
 系统启动后，`init_main()` 创建 user_main()
 
