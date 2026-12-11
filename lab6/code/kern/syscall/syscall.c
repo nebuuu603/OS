@@ -19,6 +19,11 @@ static int sys_fork(uint64_t arg[])
     return do_fork(0, 0, current->tf);
 }
 
+static int sys_fork_with_burst(uint64_t arg[])
+{
+    return do_fork_with_burst(current->tf, (uint32_t)arg[0]);
+}
+
 static int sys_wait(uint64_t arg[])
 {
     if (arg[1] != 0 &&
@@ -85,6 +90,7 @@ static int (*syscalls[])(uint64_t arg[]) = {
     [SYS_putc]              sys_putc,
     [SYS_pgdir]             sys_pgdir,
     [SYS_gettime]           sys_gettime,
+    [SYS_fork_with_burst]   sys_fork_with_burst,
     [SYS_lab6_set_priority]  sys_lab6_set_priority,
 };
 

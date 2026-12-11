@@ -107,9 +107,8 @@ void interrupt_handler(struct trapframe *tf) {
         /* Re-arm the timer before printing or returning from this trap. */
         clock_set_next_event();
         ++ticks;
-        // lab5：纯计算子进程也必须让父进程有机会执行 wait/kill。
         if (current != NULL)
-            current->need_resched = 1;
+            sched_class_proc_tick(current);
         if (ticks % TICK_NUM == 0) {
             print_ticks();
             /* Divide rather than multiply to avoid a threshold overflow. */

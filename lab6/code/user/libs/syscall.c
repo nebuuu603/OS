@@ -47,6 +47,11 @@ sys_fork(void) {
 }
 
 int
+sys_fork_with_burst(uint32_t burst_ms) {
+    return syscall(SYS_fork_with_burst, (uint64_t)burst_ms, 0ULL, 0ULL, 0ULL, 0ULL);
+}
+
+int
 sys_wait(int64_t pid, int *store) {
     return syscall(SYS_wait, pid, store);
 }

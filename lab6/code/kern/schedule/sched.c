@@ -6,6 +6,8 @@
 #include <assert.h>
 #include <default_sched.h>
 
+extern struct sched_class fifo_sched_class, sjf_sched_class, hrrn_sched_class;
+
 // the list of timer
 static list_entry_t timer_list;
 
@@ -52,7 +54,15 @@ void sched_init(void)
 {
     list_init(&timer_list);
 
+#if defined(CHALLENGE_FIFO)
+    sched_class = &fifo_sched_class;
+#elif defined(CHALLENGE_SJF)
+    sched_class = &sjf_sched_class;
+#elif defined(CHALLENGE_HRRN)
+    sched_class = &hrrn_sched_class;
+#else
     sched_class = &default_sched_class;
+#endif
 
     rq = &__rq;
     rq->max_time_slice = MAX_TIME_SLICE;

@@ -133,6 +133,13 @@ alloc_proc(void)
         proc->pgdir = (uintptr_t)boot_pgdir_va;
         list_init(&proc->list_link);
         list_init(&proc->hash_link);
+        proc->rq = NULL;
+        list_init(&proc->run_link);
+        proc->time_slice = 0;
+        skew_heap_init(&proc->lab6_run_pool);
+        proc->lab6_stride = 0;
+        proc->lab6_priority = 1;
+        proc->sched_burst_ms = SCHED_UNKNOWN_BURST;
     }
     return proc;
 }
@@ -702,8 +709,9 @@ copy_thread(struct proc_struct *proc, uintptr_t esp, struct trapframe *tf)
 //   4. copy_thread: place the first-run trapframe/context on the new stack;
 //   5. register the pid, hash entry and proc_list link atomically;
 //   6. wake it up and return its pid, or a negative error code.
-int
-do_fork(uint32_t clone_flags, uintptr_t stack, struct trapframe *tf)
+static int
+fork_with_burst(uint32_t clone_flags, uintptr_t stack, struct trapframe *tf,
+                uint32_t burst_ms)
 {
     int ret = -E_NO_FREE_PROC;
     struct proc_struct *proc;
@@ -719,6 +727,7 @@ do_fork(uint32_t clone_flags, uintptr_t stack, struct trapframe *tf)
         goto fork_out;
     }
     proc->parent = current;
+    proc->sched_burst_ms = burst_ms;
 
     if (setup_kstack(proc) != 0)
     {
@@ -754,6 +763,18 @@ bad_fork_cleanup_kstack:
 bad_fork_cleanup_proc:
     kfree(proc);
     goto fork_out;
+}
+
+int
+do_fork(uint32_t clone_flags, uintptr_t stack, struct trapframe *tf)
+{
+    return fork_with_burst(clone_flags, stack, tf, SCHED_UNKNOWN_BURST);
+}
+
+int
+do_fork_with_burst(struct trapframe *tf, uint32_t burst_ms)
+{
+    return fork_with_burst(0, 0, tf, burst_ms == 0 ? SCHED_UNKNOWN_BURST : burst_ms);
 }
 
 // lab5 function3：成员 C，子进程 a0=0，父进程返回 PID，失败逐级回收。

@@ -59,6 +59,15 @@ TOUCH	:= touch -c
 OBJDIR	:= obj
 BINDIR	:= bin
 
+# Keep the benchmark builds independent of the regular Lab 6 build.
+ifneq ($(CHALLENGE_SCHED),)
+OBJDIR := obj/$(CHALLENGE_SCHED)
+BINDIR := bin/$(CHALLENGE_SCHED)
+CHALLENGE_TEST_SYMBOL := _binary_obj_$(CHALLENGE_SCHED)___user_schedbench_out
+CFLAGS += -D$(CHALLENGE_SCHED) -DTEST=schedbench \
+          -DTESTSTART=$(CHALLENGE_TEST_SYMBOL)_start -DTESTSIZE=$(CHALLENGE_TEST_SYMBOL)_size
+endif
+
 ALLOBJS	:=
 ALLDEPS	:=
 TARGETS	:=
@@ -199,6 +208,7 @@ IGNORE_ALLDEPS	= clean \
 				  print-.+ \
 				  run-.+ \
 				  build-.+ \
+				  challenge-.+ \
 				  handin
 
 ifeq ($(call match,$(MAKECMDGOALS),$(IGNORE_ALLDEPS)),0)
@@ -213,7 +223,16 @@ TARGETS: $(TARGETS)
 
 QEMUOPTS = -hda $(UCOREIMG) -drive file=$(SWAPIMG),media=disk,cache=writeback
 
-.PHONY: qemu spike
+.PHONY: qemu spike challenge-fifo challenge-sjf challenge-hrrn
+challenge-fifo:
+	$(V)$(MAKE) CHALLENGE_SCHED=CHALLENGE_FIFO qemu
+
+challenge-sjf:
+	$(V)$(MAKE) CHALLENGE_SCHED=CHALLENGE_SJF qemu
+
+challenge-hrrn:
+	$(V)$(MAKE) CHALLENGE_SCHED=CHALLENGE_HRRN qemu
+
 qemu: $(UCOREIMG) $(SWAPIMG) $(SFSIMG)
 #	$(V)$(QEMU) -kernel $(UCOREIMG) -nographic
 	$(V)$(QEMU) \
