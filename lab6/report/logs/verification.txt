@@ -1,0 +1,53 @@
+Stride edge cases passed. Dispatch counts: 1000 2000 3000 4000 5000
+lab6 injection complete
+priority:                (3.1s)
+  -check result:                               -RR Scheduler:                             OK
+  -Stride Scheduler:                         OK
+OK
+  -check output:                             OK
+Total Score: 60/60
+sched class: stride_scheduler
+main: pid 3, acc 536000, time 2010
+main: pid 4, acc 804000, time 2010
+main: pid 5, acc 1052000, time 2010
+main: pid 6, acc 1320000, time 2010
+main: pid 7, acc 1604000, time 2010
+sched result: 1 2 2 2 3
+init check memory pass.
+sched class: RR_scheduler
+main: pid 3, acc 1020000, time 2010
+main: pid 4, acc 988000, time 2010
+main: pid 5, acc 992000, time 2010
+main: pid 6, acc 1020000, time 2010
+main: pid 7, acc 1032000, time 2010
+sched result: 1 1 1 1 1
+init check memory pass.
+sched class: CFS
+main: pid 3, acc 348000, time 2010
+main: pid 4, acc 712000, time 2010
+main: pid 5, acc 1036000, time 2010
+main: pid 6, acc 1388000, time 2010
+main: pid 7, acc 1744000, time 2010
+sched result: 1 2 3 4 5
+init check memory pass.
+sched class: FIFO
+long-first avg_wait=90 avg_turnaround=160 max_wait=150 ms
+equal avg_wait=60 avg_turnaround=120 max_wait=120 ms
+inaccurate avg_wait=40 avg_turnaround=110 max_wait=90 ms
+staggered avg_wait=153 avg_turnaround=223 max_wait=200 ms
+schedbench pass.
+init check memory pass.
+sched class: SJF
+long-first avg_wait=40 avg_turnaround=110 max_wait=90 ms
+equal avg_wait=60 avg_turnaround=120 max_wait=120 ms
+inaccurate avg_wait=100 avg_turnaround=170 max_wait=180 ms
+staggered avg_wait=93 avg_turnaround=163 max_wait=170 ms
+schedbench pass.
+init check memory pass.
+sched class: HRRN
+long-first avg_wait=90 avg_turnaround=160 max_wait=150 ms
+equal avg_wait=60 avg_turnaround=120 max_wait=120 ms
+inaccurate avg_wait=60 avg_turnaround=130 max_wait=150 ms
+staggered avg_wait=103 avg_turnaround=173 max_wait=170 ms
+schedbench pass.
+init check memory pass.

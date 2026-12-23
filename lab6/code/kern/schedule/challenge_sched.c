@@ -118,3 +118,74 @@ struct sched_class hrrn_sched_class = {
     .pick_next = hrrn_pick_next,
     .proc_tick = nonpreemptive_tick,
 };
+
+#ifdef SCHED_CFS
+// Challenge 2: a single run queue, ordered by weighted CPU time.
+static uint64_t min_vruntime;
+
+static void
+cfs_init(struct run_queue *rq)
+{
+    list_sched_init(rq);
+    min_vruntime = 0;
+}
+
+static void
+cfs_enqueue(struct run_queue *rq, struct proc_struct *proc)
+{
+    assert(proc->rq == NULL && list_empty(&proc->run_link));
+    // New and waking tasks must not collect credit for time spent off the CPU.
+    if (proc->vruntime < min_vruntime)
+    {
+        proc->vruntime = min_vruntime;
+    }
+    list_entry_t *head = &rq->run_list;
+    list_entry_t *pos = list_next(head);
+    while (pos != head && le2proc(pos, run_link)->vruntime <= proc->vruntime)
+    {
+        pos = list_next(pos);
+    }
+    list_add_before(pos, &proc->run_link);
+    proc->rq = rq;
+    rq->proc_num++;
+}
+
+static struct proc_struct *
+cfs_pick_next(struct run_queue *rq)
+{
+    struct proc_struct *next = fifo_pick_next(rq);
+    if (next != NULL)
+    {
+        min_vruntime = next->vruntime;
+        next->time_slice = rq->max_time_slice;
+    }
+    return next;
+}
+
+static void
+cfs_proc_tick(struct run_queue *rq, struct proc_struct *proc)
+{
+    uint32_t weight = proc->lab6_priority ? proc->lab6_priority : 1;
+    proc->vruntime += (1ULL << 32) / weight;
+    struct proc_struct *first = fifo_pick_next(rq);
+    min_vruntime = proc->vruntime;
+    if (first != NULL && first->vruntime <= proc->vruntime)
+    {
+        min_vruntime = first->vruntime;
+        proc->need_resched = 1;
+    }
+    if (--proc->time_slice <= 0)
+    {
+        proc->need_resched = 1;
+    }
+}
+
+struct sched_class cfs_sched_class = {
+    .name = "CFS",
+    .init = cfs_init,
+    .enqueue = cfs_enqueue,
+    .dequeue = list_sched_dequeue,
+    .pick_next = cfs_pick_next,
+    .proc_tick = cfs_proc_tick,
+};
+#endif

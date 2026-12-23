@@ -14,20 +14,7 @@
 #include <error.h>
 #include <sched.h>
 #include <sync.h>
-#include <sbi.h>
 #include <proc.h>
-
-#define TICK_NUM 100
-#define SHUTDOWN_AFTER 10
-
-static void print_ticks()
-{
-    cprintf("%d ticks\n", TICK_NUM);
-#ifdef DEBUG_GRADE
-    cprintf("End of Test.\n");
-    panic("EOT: kernel seems ok.");
-#endif
-}
 
 /* idt_init - initialize IDT to each of the entry points in kern/trap/vectors.S */
 void idt_init(void)
@@ -96,7 +83,7 @@ void print_regs(struct pushregs *gpr)
 
 extern struct mm_struct *check_mm_struct;
 
-//lab6 function1-2 YOUR CODE update interrupt_handler
+//lab6 function1-2 2411843 update interrupt_handler
 
 void interrupt_handler(struct trapframe *tf) {
     const uintptr_t interrupt_bit = (uintptr_t)1 << (sizeof(tf->cause) * 8 - 1);
@@ -104,22 +91,11 @@ void interrupt_handler(struct trapframe *tf) {
 
     switch (cause) {
     case IRQ_S_TIMER:
-        /* Re-arm the timer before printing or returning from this trap. */
+        /* Lab 6 workloads can outlive the old Lab 3 timer test. */
         clock_set_next_event();
         ++ticks;
         if (current != NULL)
             sched_class_proc_tick(current);
-        if (ticks % TICK_NUM == 0) {
-            print_ticks();
-            /* Divide rather than multiply to avoid a threshold overflow. */
-            if (ticks / TICK_NUM >= SHUTDOWN_AFTER) {
-                sbi_shutdown();
-                /* Do not resume the kernel if the firmware returns. */
-                for (;;) {
-                    __asm__ __volatile__("wfi");
-                }
-            }
-        }
         break;
     case IRQ_U_SOFT:
         cprintf("User software interrupt\n");

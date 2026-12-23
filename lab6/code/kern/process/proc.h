@@ -67,6 +67,9 @@ struct proc_struct
     uint32_t lab6_priority;                 // For lab6 only: the priority of process, set by lab6_set_priority(uint32_t)
     uint32_t sched_burst_ms;                // Estimated CPU burst supplied at fork
     uint32_t hrrn_ready_tick;               // Timer tick at the last HRRN enqueue
+#ifdef SCHED_CFS
+    uint64_t vruntime;                      // Weighted CPU time in fixed-point ticks
+#endif
 };
 
 #define SCHED_UNKNOWN_BURST ((uint32_t)-1)

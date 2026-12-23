@@ -13,6 +13,7 @@
 #include <assert.h>
 #include <unistd.h>
 #include <riscv.h>
+#include <sbi.h>
 
 /* ------------- process/thread mechanism design&implementation -------------
 (an simplified Linux process/thread mechanism )
@@ -113,7 +114,7 @@ void proc_run(struct proc_struct *proc)
     local_intr_restore(intr_flag);
 }
 
-//lab6 function1-1 YOUR CODE update alloc_proc 
+//lab6 function1-1 2411843 update alloc_proc
 
 // Allocate a clean PCB. Kernel threads share the boot page table.
 static struct proc_struct *
@@ -912,7 +913,7 @@ user_main(void *arg)
 #ifdef TEST
     KERNEL_EXECVE2(TEST, TESTSTART, TESTSIZE);
 #else
-    KERNEL_EXECVE(hello);
+    KERNEL_EXECVE(priority);
 #endif
     panic("user_main: exec failed");
 }
@@ -937,6 +938,8 @@ init_main(void *arg)
     assert(current == initproc && current->cptr == NULL);
     assert(nr_process == 2 && nr_free_pages() == free_pages_store);
     cprintf("init check memory pass.\n");
+    // End the experiment only after all children have been reaped.
+    sbi_shutdown();
     // init 不能返回 kernel_thread_entry，否则会尝试 do_exit(initproc)。
     for (;;)
     {

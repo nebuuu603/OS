@@ -4,7 +4,7 @@
 #include <assert.h>
 #include <default_sched.h>
 
-// lab6 function2：时间片轮转调度
+//lab6 function2 2412854 时间片轮转调度
 static void
 RR_init(struct run_queue *rq)
 {

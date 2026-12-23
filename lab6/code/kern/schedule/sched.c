@@ -7,6 +7,9 @@
 #include <default_sched.h>
 
 extern struct sched_class fifo_sched_class, sjf_sched_class, hrrn_sched_class;
+#ifdef SCHED_CFS
+extern struct sched_class cfs_sched_class;
+#endif
 
 // the list of timer
 static list_entry_t timer_list;
@@ -60,8 +63,12 @@ void sched_init(void)
     sched_class = &sjf_sched_class;
 #elif defined(CHALLENGE_HRRN)
     sched_class = &hrrn_sched_class;
-#else
+#elif defined(SCHED_CFS)
+    sched_class = &cfs_sched_class;
+#elif defined(SCHED_RR)
     sched_class = &default_sched_class;
+#else
+    sched_class = &stride_sched_class;
 #endif
 
     rq = &__rq;
